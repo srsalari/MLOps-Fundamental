@@ -1,3 +1,5 @@
+> **English summary.** Student lab repository for **MLOps Fundamentals On-Prem**, a 14-session (3 hours each) hands-on course taught in Persian by Saeed Reza Salari for Anisa / Iran Linux House. Students take one churn-prediction model from a notebook to production: Git and code quality, Docker and SeaweedFS object storage, DVC data versioning and pipelines, MLflow tracking and model registry, a FastAPI inference service, image scanning with Trivy, deployment to a VM with Ansible, then Kubernetes (kind), Traefik and Helm, Gitea Actions CI, Prometheus and Grafana monitoring, and Evidently drift reports. Everything runs on a laptop and can be installed fully offline. Each `sNN/` folder holds that session's lab guide, starter files and a `preflight.sh` check.
+
 <div dir="rtl">
 
 # <bdi dir="rtl">MLOps Fundamentals On-Prem — مخزن دانشجو</bdi>
