@@ -1,15 +1,13 @@
-<div dir="rtl">
+# Session 2 Setup
 
-# آماده‌سازی جلسه‌ی ۲
+Do these steps before you start the Session 2 lab. Session 2 needs three new things: Docker (for the Gitea service), the updated files of this repo, and three Python tools (ruff, pytest, pre-commit).
 
-قبل از شروع آزمایشگاه جلسه‌ی ۲ این گام‌ها را انجام دهید. جلسه‌ی ۲ سه چیز تازه لازم دارد: Docker (برای سرویس Gitea)، فایل‌های به‌روز این مخزن، و سه ابزار پایتون (ruff، pytest، pre-commit).
+> Windows users run all commands inside the Ubuntu window (WSL2), not PowerShell.
+> If the line starts with `PS C:\...>`, you are in PowerShell. In Ubuntu you see something like `name@pc:~$`.
 
-> کاربران Windows همه‌ی دستورها را داخل پنجره‌ی Ubuntu (WSL) اجرا کنند، نه PowerShell.
-> اگر ابتدای خط `PS C:\...>` می‌بینید در PowerShell هستید؛ در Ubuntu چیزی شبیه `name@pc:~$` می‌بینید.
+## 1. Install Docker
 
-## ۱. نصب Docker
-
-### Ubuntu و WSL
+### Ubuntu and WSL
 
 ```bash
 sudo apt update && sudo apt install -y docker.io docker-compose-v2 docker-buildx
@@ -19,13 +17,13 @@ sudo apt update && sudo apt install -y docker.io docker-compose-v2 docker-buildx
 sudo systemctl enable --now docker && sudo usermod -aG docker $USER
 ```
 
-بعد از این دستور یک بار خارج و دوباره وارد شوید. در WSL: پنجره‌ی Ubuntu را ببندید، در PowerShell بزنید `wsl --shutdown` و Ubuntu را دوباره باز کنید.
+After this command, log out and log in again once. In WSL: close the Ubuntu window, run `wsl --shutdown` in PowerShell, and open Ubuntu again.
 
-Docker Desktop را روی Windows نصب نکنید؛ در این دوره Docker داخل خود Ubuntu اجرا می‌شود.
+Do not install Docker Desktop on Windows; in this course Docker runs inside Ubuntu itself.
 
 ### macOS
 
-با [Homebrew](https://brew.sh):
+With [Homebrew](https://brew.sh):
 
 ```bash
 brew install colima docker docker-compose docker-buildx
@@ -39,9 +37,9 @@ mkdir -p ~/.docker/cli-plugins && ln -sfn $(brew --prefix)/opt/docker-compose/bi
 colima start --cpu 4 --memory 8
 ```
 
-اگر Docker Desktop از قبل نصب است، همان کافی است و لازم نیست Colima نصب کنید؛ فقط بازش کنید.
+If Docker Desktop is already installed, that is enough and you do not need to install Colima; just open it.
 
-## ۲. بررسی Docker
+## 2. Check Docker
 
 ```bash
 docker version && docker compose version
@@ -51,25 +49,25 @@ docker version && docker compose version
 docker run --rm hello-world
 ```
 
-باید `Hello from Docker!` را ببینید.
+You should see `Hello from Docker!`.
 
-## ۳. به‌روزرسانی مخزن دوره
+## 3. Update the course repo
 
-اگر قبلاً clone کرده‌اید:
+If you already cloned it:
 
 ```bash
 git -C ~/mlops-lab pull
 ```
 
-اگر نه:
+If not:
 
 ```bash
 git clone https://github.com/srsalari/MLOps-Fundamental.git ~/mlops-lab
 ```
 
-## ۴. دریافت image سرویس Gitea
+## 4. Download the Gitea service image
 
-حدود ۲۷۰ مگابایت است:
+It is about 270 MB:
 
 ```bash
 cd ~/mlops-lab/compose && cp -n .env.example .env; docker compose pull gitea
@@ -79,17 +77,17 @@ cd ~/mlops-lab/compose && cp -n .env.example .env; docker compose pull gitea
 docker images | grep gitea
 ```
 
-باید `gitea/gitea` با tag `1.27.3` را ببینید.
+You should see `gitea/gitea` with tag `1.27.3`.
 
-اگر دریافت با خطای 403 یا timeout متوقف شد، فایل image را از مدرس بگیرید و این‌طور بار کنید:
+If the download stops with a 403 error or a timeout, get the image file from the instructor and load it like this:
 
 ```bash
 gunzip -c gitea-1.27.3.tar.gz | docker load
 ```
 
-## ۵. ابزارهای پایتون
+## 5. Python tools
 
-این سه دستور ابزارها را دانلود و در حافظه‌ی uv نگه می‌دارند تا نصبشان در آزمایشگاه سریع باشد. به پروژه‌ی شما دست نمی‌زنند:
+These three commands download the tools and keep them in the uv cache so that installing them in the lab is fast. They do not touch your project:
 
 ```bash
 uvx ruff --version
@@ -103,7 +101,7 @@ uvx pytest --version
 uvx pre-commit --version
 ```
 
-## ۶. بررسی نهایی
+## 6. Final check
 
 ```bash
 git --version && uv --version && make --version | head -1 && docker compose version
@@ -113,31 +111,29 @@ git --version && uv --version && make --version | head -1 && docker compose vers
 cd ~/work/churn-mlops && make train
 ```
 
-دستور آخر باید این را بدهد:
+The last command should print this:
 
 ```
 {'roc_auc': 0.802, 'f1': 0.5969}
 ```
 
-اگر پروژه‌ی جلسه‌ی ۱ را ندارید، اول [راهنمای جلسه‌ی ۱](../s01/README.md) را انجام دهید.
+If you do not have the Session 1 project, first do the [Session 1 guide](../s01/README.md).
 
-## ویرایشگر
+## Editor
 
-برای ویرایش فایل‌ها از VS Code یا `nano` استفاده کنید. TextEdit و Notepad مناسب نیستند، چون حروف را خودکار بزرگ می‌کنند و Tab می‌گذارند، و فایل‌های YAML با Tab خطا می‌دهند.
+Use VS Code or `nano` to edit files. TextEdit and Notepad are not suitable, because they capitalize letters automatically and insert Tabs, and YAML files give errors with Tabs.
 
-کار با `nano`: ذخیره با Ctrl+O و Enter، خروج با Ctrl+X.
+Using `nano`: save with Ctrl+O and Enter, exit with Ctrl+X.
 
-## خطاهای رایج
+## Troubleshooting
 
-| نشانه | راه‌حل |
+| Symptom | Fix |
 |---|---|
-| `permission denied ... docker.sock` | خروج و ورود دوباره؛ در WSL دستور `wsl --shutdown` در PowerShell |
-| `Cannot connect to the Docker daemon` | Ubuntu: `sudo systemctl start docker`؛ مک: `colima start` یا باز کردن Docker Desktop |
+| `permission denied ... docker.sock` | Log out and log in again; in WSL run `wsl --shutdown` in PowerShell |
+| `Cannot connect to the Docker daemon` | Ubuntu: `sudo systemctl start docker`; Mac: `colima start` or open Docker Desktop |
 | `System has not been booted with systemd` (WSL) | `sudo service docker start` |
-| `The token '&&' is not a valid statement separator` | دستور را در PowerShell زده‌اید؛ پنجره‌ی Ubuntu را باز کنید |
-| `docker compose pull` خطای 403 یا timeout داد | فایل image را از مدرس بگیرید (گام ۴) |
-| `command not found: uvx` | ترمینال را ببندید و باز کنید؛ اگر باز هم نبود `uv` را دوباره نصب کنید ([جلسه‌ی ۱](../s01/README.md)) |
+| `The token '&&' is not a valid statement separator` | You ran the command in PowerShell; open the Ubuntu window |
+| `docker compose pull` gave a 403 error or a timeout | Get the image file from the instructor (Step 4) |
+| `command not found: uvx` | Close the terminal and open it again; if it is still missing, install `uv` again ([Session 1](../s01/README.md)) |
 
-بعد از این گام‌ها به [راهنمای آزمایشگاه جلسه‌ی ۲](README.md) بروید.
-
-</div>
+After these steps, go to the [Session 2 lab guide](README.md).

@@ -1,67 +1,65 @@
-<div dir="rtl">
+# Session 3 Homework
 
-# تکلیف جلسه‌ی ۳
-
-مهلت: پیش از شروع جلسه‌ی ۴. همه‌ی کارها روی یک شاخه‌ی تازه و با یک Pull Request وارد `main` شوند.
+Deadline: before Session 4 starts. All the work goes into `main` from a new branch, through one Pull Request.
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/homework-3
 ```
 
-<bdi dir="rtl">SeaweedFS باید روشن باشد (در `~/mlops-lab/compose` دستور `docker compose ps` وضعیت `healthy` بدهد).</bdi>
+SeaweedFS must be running (in `~/mlops-lab/compose`, the command `docker compose ps` should show `healthy`).
 
-## ۱. بخش «Local storage» در README
+## 1. The "Local storage" section in the README
 
-در `README.md` پروژه یک بخش با عنوان `Local storage` اضافه کنید که یک هم‌تیمی تازه بتواند با آن:
+In the project's `README.md`, add a section titled `Local storage` that lets a new teammate:
 
-- <bdi dir="rtl">SeaweedFS را بالا بیاورد،</bdi>
-- فایل `.env` را از روی نمونه بسازد،
-- دو bucket `dvc` و `mlflow` را بسازد.
+- start SeaweedFS,
+- create the `.env` file from the example,
+- create the two buckets `dvc` and `mlflow`.
 
-دستورها را با همان ترتیب آزمایشگاه بنویسید و کنار هر دستور یک جمله بگویید چه می‌کند. یک جمله هم بنویسید که چرا `.env` در Git نیست.
+Write the commands in the same order as the lab, and next to each command say in one sentence what it does. Also write one sentence about why `.env` is not in Git.
 
-## ۲. هدف `s3-ls` در Makefile
+## 2. The `s3-ls` target in the Makefile
 
-به `Makefile` پروژه هدفی به نام `s3-ls` اضافه کنید که فهرست bucketها را چاپ کند. راهنما:
+Add a target named `s3-ls` to the project's `Makefile` that prints the list of buckets. Hints:
 
-- پیش‌نیاز: کلیدها را از `.env` بخواند (مثل `source` در آزمایشگاه) و از `uv run aws` با `--endpoint-url` استفاده کند.
-- در Makefile هر دستور با کاراکتر Tab شروع می‌شود، نه فاصله.
-- متغیر شل داخل Makefile با دو علامت دلار نوشته می‌شود.
-- نام هدف را در خط `.PHONY` هم بگذارید.
+- It must read the keys from `.env` (like `source` in the lab) and use `uv run aws` with `--endpoint-url`.
+- In a Makefile every command starts with a Tab character, not spaces.
+- A shell variable inside a Makefile is written with two dollar signs.
+- Also add the target name to the `.PHONY` line.
 
-بعد بررسی کنید:
+Then check it:
 
 ```bash
 make s3-ls
 ```
 
-انتظار: همان دو bucket چاپ شوند.
+Expected: the same two buckets are printed.
 
-## ۳. شکست عمدی
+## 3. Deliberate failure
 
-هدف: خواندن پیام خطا. فایل `.env` اصلی را خراب نکنید؛ متغیر را فقط برای همان یک دستور بدهید. اول `.env` را بارگذاری کنید:
+Goal: learn to read the error message. Do not break your real `.env` file; set the variable only for that one command. First load `.env`:
 
 ```bash
 set -a; source .env; set +a
 ```
 
-یک بار secret اشتباه:
+Once with a wrong secret:
 
 ```bash
 AWS_SECRET_ACCESS_KEY=wrong uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 ls
 ```
 
-یک بار پورت اشتباه:
+Once with a wrong port:
 
 ```bash
 uv run aws --endpoint-url http://localhost:8334 s3 ls
 ```
 
-در `README.md` یک جدول کوچک بگذارید با سه ستون: دستور، پیام خطا، علت و راه‌حل. دست‌کم این دو پیام را بنویسید: `SignatureDoesNotMatch` و `Could not connect to the endpoint URL`. اگر خواستید، خطای پورت اشغال Docker (`Bind for ... failed`) را هم اضافه کنید.
+In `README.md`, add a small table with three columns: command, error message, cause and fix. Write at least these two messages: `SignatureDoesNotMatch` and `Could not connect to the endpoint URL`. If you like, also add the Docker port-in-use error (`Bind for ... failed`).
 
-## ۴. سالم نگه داشتن محیط
+## 4. Keep the environment healthy
 
-<bdi dir="rtl">Docker و SeaweedFS را تا جلسه‌ی ۴ سالم نگه دارید. جلسه‌ی ۴ از bucket `dvc` استفاده می‌کند. فقط `dvc` و `mlflow` باید bucket باشند؛ اگر bucket اضافه (مثل نام اشتباه) ساخته‌اید، پاکش کنید.</bdi>
+Keep Docker and SeaweedFS healthy until Session 4. Session 4 uses the `dvc` bucket. Only `dvc` and `mlflow` should exist as buckets; if you created an extra bucket (for example with a wrong name), delete it.
 
 ```bash
 set -a; source .env; set +a
@@ -71,7 +69,7 @@ set -a; source .env; set +a
 uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 ls
 ```
 
-## ۵. commit و push
+## 5. Commit and push
 
 ```bash
 git add README.md Makefile && git commit -m "docs: local storage section, s3-ls target, error table"
@@ -81,23 +79,21 @@ git add README.md Makefile && git commit -m "docs: local storage section, s3-ls 
 git push -u origin feature/homework-3
 ```
 
-در Gitea Pull Request بسازید و Merge کنید، بعد:
+In Gitea, create a Pull Request and merge it, then:
 
 ```bash
 git switch main && git pull
 ```
 
-## برای مدرس بفرستید
+## Send to the instructor
 
-1. خروجی این دستور:
+1. The output of this command:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s03
 ```
 
-2. خروجی `make s3-ls`
-3. متن بخش `Local storage` و جدول خطاها از `README.md`
-4. یک جمله: بعد از `docker compose down` چرا `churn.csv` هنوز هست، و با `-v` چه می‌شد؟
-5. یک جمله: امروز کدام بخش مبهم‌تر بود، Docker یا S3؟
-
-</div>
+2. The output of `make s3-ls`
+3. The text of the `Local storage` section and the error table from `README.md`
+4. One sentence: after `docker compose down`, why is `churn.csv` still there, and what would have happened with `-v`?
+5. One sentence: which part was less clear today, Docker or S3?

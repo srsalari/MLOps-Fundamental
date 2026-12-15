@@ -1,71 +1,67 @@
-<div dir="rtl">
+# Demo, Storytelling and Résumé Guide
 
-# راهنمای Demo، storytelling و رزومه
+This guide helps you prepare the five-minute Demo and your résumé sentences. Your own Demo file is `DEMO.md` (its template is in this same folder). This guide has one rule: **write and say only what a command or a chart proves.**
 
-این راهنما برای آماده کردن Demo پنج‌دقیقه‌ای و جمله‌های رزومه است. فایل Demo خودتان `DEMO.md` است (قالب آن در همین پوشه). قانون این راهنما یکی است: **فقط چیزی بنویسید و بگویید که یک دستور یا یک نمودار آن را ثابت می‌کند.**
+## 1. The structure of a good Demo (problem, solution, evidence)
 
-## ۱. ساختار یک Demo خوب (مسئله، راه‌حل، دلیل)
+Your listener is an interviewer or a teammate and has no time. Keep this order:
 
-شنونده‌ی شما مصاحبه‌گر یا هم‌تیمی است و وقت ندارد. این ترتیب را نگه دارید:
-
-| بخش | زمان | چه می‌گویید | مدرک روی صفحه |
+| Part | Time | What you say | Evidence on the screen |
 |---|---|---|---|
-| مسئله | ۳۰ ثانیه | چه چیزی را پیش‌بینی می‌کنید و چرا ساختن آن «سرویس» لازم است، نه یک notebook | نمودار معماری `README.md` |
-| بازتولید | ۴۵ ثانیه | همین نتیجه روی هر ماشین بازتولید می‌شود | `dvc dag`، `dvc metrics show` |
-| مدل | ۴۵ ثانیه | مدل با یک دروازه ارتقا می‌یابد، نه با حدس | `make models` |
-| سرویس | ۶۰ ثانیه | سرویس زنده است و ما آن را می‌بینیم | `curl`، داشبورد Grafana |
-| خرابی | ۶۰ ثانیه | وقتی چیزی خراب شد کاربر نفهمید و ما برگرداندیم | `helm upgrade` ناموفق، `helm rollback` |
-| پایان | ۶۰ ثانیه | drift، امتیاز آمادگی، قدم بعدی | گزارش drift، `readiness_check.sh` |
+| Problem | 30 seconds | What you predict and why building a "service" is needed, not a notebook | The architecture diagram in `README.md` |
+| Reproduction | 45 seconds | The same result is reproduced on any machine | `dvc dag`, `dvc metrics show` |
+| Model | 45 seconds | The model is promoted by a gate, not by a guess | `make models` |
+| Service | 60 seconds | The service is alive and we can see it | `curl`, the Grafana dashboard |
+| Failure | 60 seconds | When something broke the user did not notice and we rolled back | A failed `helm upgrade`, `helm rollback` |
+| Ending | 60 seconds | Drift, the readiness score, the next step | The drift report, `readiness_check.sh` |
 
-نکته‌ها:
+Tips:
 
-- **خرابی را عمداً نشان دهید.** Demo‌ای که هیچ‌وقت خراب نمی‌شود، باور نمی‌شود. بازگشت سریع (rollback) نشان می‌دهد شما عملیات را می‌فهمید.
-- قبل از Demo یک بار همه‌چیز را کامل اجرا کنید و زمان بگیرید. پنج دقیقه یعنی پنج دقیقه.
-- پیش از شروع `make demo-check` را بزنید تا وسط Demo متوجه سرویس خاموش نشوید.
-- یک برنامه‌ی پشتیبان داشته باشید: یک عکس از داشبورد، یا ویدئوی سه‌دقیقه‌ای (تکلیف اختیاری).
-- جمله‌ی «من ... را انتخاب کردم چون ...» از جمله‌ی «ما ... را استفاده کردیم» قوی‌تر است. دلیل تصمیم‌ها را بدانید (مثلاً چرا alias به جای stage، چرا Helm، چرا `@champion` خودکار نیست).
+- **Show a failure on purpose.** A Demo that never breaks is not believable. A fast rollback shows you understand operations.
+- Run everything completely once before the Demo and take the time. Five minutes means five minutes.
+- Run `make demo-check` before you start so you do not find a stopped service in the middle of the Demo.
+- Have a backup plan: a screenshot of the dashboard, or the three-minute video (the optional homework).
+- The sentence "I chose ... because ..." is stronger than "We used ...". Know the reason for your decisions (for example why an alias instead of a stage, why Helm, why `@champion` is not automatic).
 
-## ۲. جمله‌های رزومه (bullet) — بدون ادعای ساختگی
+## 2. Résumé sentences (bullets) — with no invented claims
 
-رزومه انگلیسی است. هر bullet این شکل را دارد: **فعل قوی + چه ساختید + با چه ابزاری + نتیجه‌ی قابل‌سنجش**. عدد را فقط از خروجی واقعی خودتان بردارید.
+The résumé is in English. Each bullet has this shape: **a strong verb + what you built + with which tools + a measurable result**. Take numbers only from your own real outputs.
 
-قالب‌ها (جای `<...>` را از خروجی خودتان پر کنید):
+Templates (fill the `<...>` parts from your own output):
 
-- Built an end-to-end, reproducible ML service for churn prediction (DVC, MLflow, FastAPI, Docker, Kubernetes/Helm, Prometheus/Grafana), reproducing identical metrics (ROC-AUC <عدد از `dvc metrics show`>) from a clean clone.
+- Built an end-to-end, reproducible ML service for churn prediction (DVC, MLflow, FastAPI, Docker, Kubernetes/Helm, Prometheus/Grafana), reproducing identical metrics (ROC-AUC <number from `dvc metrics show`>) from a clean clone.
 - Implemented a model promotion gate in the MLflow registry (aliases `@challenger` and `@champion`) so that a model is released only when ROC-AUC and F1 pass thresholds stored in version control.
-- Containerized the inference API (multi-stage, non-root, health checks) and added Trivy scanning to CI; <عدد آسیب‌پذیری HIGH/CRITICAL قابل‌رفع که ندارید>.
-- Deployed the service on Kubernetes with a Helm chart (dev/prod values) behind a Traefik Ingress; rolled back a failed release in <زمانی که اندازه گرفتید> without user-visible downtime.
+- Containerized the inference API (multi-stage, non-root, health checks) and added Trivy scanning to CI; <the number of fixable HIGH/CRITICAL vulnerabilities, which you do not have>.
+- Deployed the service on Kubernetes with a Helm chart (dev/prod values) behind a Traefik Ingress; rolled back a failed release in <the time you measured> without user-visible downtime.
 - Added monitoring (RED metrics dashboard, alert rule) and a data-drift report with Evidently; wrote a Runbook and a production-readiness checklist scored automatically (<score>/100).
 - Automated CI on Gitea Actions: lint, tests, image build, vulnerability scan, and a metrics-diff comment on pull requests.
 
-قواعد صداقت:
+Honesty rules:
 
-| بگویید | نگویید |
+| Say | Do not say |
 |---|---|
-| «روی لپ‌تاپ با kind» | «production cluster» یا «میلیون‌ها درخواست» |
-| «API با ۱۰ درخواست در ثانیه آزمایش شد» | «مقیاس‌پذیر» بدون اندازه‌گیری |
-| «داده‌ی ساختگی (synthetic)» | «داده‌ی واقعی مشتریان» |
-| «دوره‌ی آموزشی، پروژه‌ی capstone» | «در شرکت X» اگر نبوده است |
+| "On a laptop with kind" | "production cluster" or "millions of requests" |
+| "The API was tested at 10 requests per second" | "scalable" without a measurement |
+| "Synthetic data" | "real customer data" |
+| "A training course, a capstone project" | "at company X" if it was not |
 
-اگر از شما بپرسند «این را خودتان ساختید؟»، باید بتوانید هر خط پروژه را توضیح دهید. چیزی را که نمی‌فهمید در رزومه نگذارید.
+If someone asks "did you build this yourself?", you must be able to explain every line of the project. Do not put on your résumé anything you do not understand.
 
-## ۳. سؤال‌های دفاع (جواب‌ها را برای خودتان بنویسید)
+## 3. Defense questions (write the answers for yourself)
 
-مصاحبه‌گر معمولاً از این‌ها می‌پرسد:
+An interviewer usually asks these:
 
-1. چرا alias و نه stage در MLflow؟
-2. اگر `dvc pull` بدون `.env` اجرا شود چه می‌شود و چرا کلیدها در Git نیستند؟
-3. چرا `dvc repro` بعد از `dvc pull` چیزی اجرا نکرد؟
-4. فرق liveness و readiness چیست؟ در خرابی Demo کدام نجاتتان داد؟
-5. چرا `kubectl rollout undo` روی release‌ای که Helm مدیریت می‌کند خطرناک است؟
-6. Trivy در CI قرمز شد؛ چه می‌کنید؟ چرا ارتقای کتابخانه بهتر از یک استثنا است؟
-7. «drift» را بدون اصطلاح توضیح دهید. چرا ۳ از ۷ ستون drift، «dataset drift» نشد؟
-8. اگر ترافیک ۱۰۰ برابر شود، اول کدام بخش می‌شکند؟ (جواب صادقانه: چه چیزی را اندازه نگرفته‌اید؟)
-9. این مدل چه وقت باید دوباره آموزش ببیند؟ چه کسی تصمیم می‌گیرد؟
-10. این پروژه را روی cloud چطور می‌برید؟ (جدول نگاشت On-Prem و Cloud در اسلایدهای جلسه)
+1. Why an alias and not a stage in MLflow?
+2. What happens if `dvc pull` runs without `.env`, and why are the keys not in Git?
+3. Why did `dvc repro` run nothing after `dvc pull`?
+4. What is the difference between liveness and readiness? In the Demo failure, which one saved you?
+5. Why is `kubectl rollout undo` dangerous on a release that Helm manages?
+6. Trivy turned red in CI; what do you do? Why is upgrading the library better than an exception?
+7. Explain "drift" without the jargon. Why did 3 drifted columns out of 7 not count as "dataset drift"?
+8. If traffic grows 100 times, which part breaks first? (An honest answer: what have you not measured?)
+9. When should this model be retrained? Who decides?
+10. How would you move this project to the cloud? (The On-Prem to Cloud mapping table in the session slides)
 
-## ۴. ویدئوی ۳ دقیقه‌ای (تکلیف اختیاری)
+## 4. The 3-minute video (optional homework)
 
-از همان متن `DEMO.md` ولی کوتاه‌تر: مسئله (۲۰ ثانیه)، سرویس زنده و داشبورد (۶۰ ثانیه)، خرابی و بازگشت (۶۰ ثانیه)، امتیاز آمادگی و پایان (۴۰ ثانیه). جزئیات در `HOMEWORK.md`.
-
-</div>
+From the same `DEMO.md` text but shorter: the problem (20 seconds), the live service and the dashboard (60 seconds), failure and rollback (60 seconds), the readiness score and the ending (40 seconds). Details are in `HOMEWORK.md`.

@@ -1,45 +1,43 @@
-<div dir="rtl">
+# Session 14 Lab — End-to-End Run from a Clean Clone, Runbook and Demo
 
-# آزمایشگاه جلسه‌ی ۱۴ — اجرای سرتاسری از clone تمیز، Runbook و Demo
+Over the last thirteen sessions you built the Churn project piece by piece. Today's question: **is this project really yours, or does it only work on your laptop and from your memory?** Can a new teammate who has only the repository address bring the service up? We answer with a simple experiment: we clone the repository into a completely fresh folder (no `.venv`, no `.env`, no data cache) and run everything from the beginning. Anything that is missing shows up at that moment.
 
-سیزده جلسه‌ی گذشته پروژه‌ی Churn را قطعه‌قطعه ساختید. سؤال امروز: **آیا این پروژه واقعاً مال شماست، یا فقط روی لپ‌تاپ شما و با حافظه‌ی شما کار می‌کند؟** یک هم‌تیمی تازه که فقط آدرس مخزن را دارد، می‌تواند سرویس را بالا بیاورد؟ پاسخ را با یک آزمایش ساده می‌گیریم: مخزن را در یک پوشه‌ی کاملاً تازه clone می‌کنیم (بدون `.venv`، بدون `.env`، بدون cache داده) و همه‌چیز را از اول اجرا می‌کنیم. هر چیزی که کم باشد همان لحظه پیدا می‌شود.
+Then we use a scored checklist to measure how "production ready" the project is, complete the Runbook and the README, tag version `v1.0.0` and give a five-minute Demo.
 
-بعد با یک چک‌لیست امتیازدار می‌سنجیم پروژه چقدر «آماده‌ی production» است، Runbook و README را کامل می‌کنیم، نسخه‌ی `v1.0.0` را می‌زنیم و Demo پنج‌دقیقه‌ای می‌دهیم.
+Approximate time: 75 minutes.
 
-زمان تقریبی: ۷۵ دقیقه.
+## Before you start
 
-## پیش از شروع
-
-1. پروژه‌ی جلسه‌ی ۱۳ سالم باشد: `~/work/churn-mlops` روی `main` با tag `v0.11.0` (CI، پوشه‌ی `monitoring/`، گزارش drift). این پوشه را **دست نزنید**؛ امروز کار روی یک clone تازه است.
-2. این‌ها روشن باشند: سرویس‌های آزمایشگاه (SeaweedFS، MLflow، Gitea)، registry محلی (`localhost:5001`)، cluster جلسه‌ی ۱۱ و ۱۲ با Traefik و release نام `churn-api`، و (اگر هست) مانیتورینگ جلسه‌ی ۱۳. `docker compose down -v` نزده باشید.
-3. **حافظه‌ی Docker حداقل ۶ گیگابایت.** ما کل زنجیره را (MLflow، SeaweedFS، registry، cluster، مانیتورینگ و یک API) با هم اندازه گرفتیم: حدود ۳٫۶ گیگابایت.
-4. اینترنت یا PyPI mirror: clone تازه `uv sync` را از اول می‌زند و بار اول کتابخانه‌ها را دانلود می‌کند (حدود ۷۰ ثانیه در آزمایش ما).
-5. <bdi dir="rtl">image‌های Prometheus و Grafana (و بقیه) روی لپ‌تاپ باشند. بدون آن‌ها بار اول حدود ۱٫۷۵ گیگابایت دانلود می‌شود (در آزمایش ما حدود ۳ دقیقه).</bdi>
-6. بررسی آمادگی:
+1. Your Session 13 project must be healthy: `~/work/churn-mlops` on `main` with the tag `v0.11.0` (CI, the `monitoring/` folder, the drift report). **Do not touch** this folder; today you work in a fresh clone.
+2. These must be running: the lab services (SeaweedFS, MLflow, Gitea), the local registry (`localhost:5001`), the cluster from Sessions 11 and 12 with Traefik and the release named `churn-api`, and (if it exists) the monitoring from Session 13. You must not have run `docker compose down -v`.
+3. **Docker memory of at least 6 GB.** We measured the whole chain (MLflow, SeaweedFS, registry, cluster, monitoring and one API) together: about 3.6 GB.
+4. Internet or a PyPI mirror: a fresh clone runs `uv sync` from scratch and downloads the libraries the first time (about 70 seconds in our test).
+5. The Prometheus and Grafana images (and the others) should already be on your laptop. Without them the first run downloads about 1.75 GB (about 3 minutes in our test).
+6. Readiness check:
 
 ```bash
 ~/mlops-lab/s14/preflight.sh
 ```
 
-اگر خطایی داد، پیام آن راه‌حل را می‌گوید. بعد مخزن دوره را به‌روز کنید:
+If it reports an error, its message tells you the fix. Then update the course repo:
 
 ```bash
 git -C ~/mlops-lab pull
 ```
 
-> دانشجوهای Windows همه‌ی دستورها را داخل WSL Ubuntu اجرا کنند، نه PowerShell.
+> Windows users run all commands inside WSL Ubuntu, not PowerShell.
 
-## مفهوم‌ها در یک نگاه
+## Concepts at a glance
 
-| مفهوم | یک جمله |
+| Concept | One sentence |
 | --- | --- |
-| **clone تمیز** | پوشه‌ای که فقط محتوای Git را دارد. هر چه از Git نیامده (کلیدها، داده، venv) باید از جای درست برسد، یا پروژه بازتولیدپذیر نیست |
-| **چک‌لیست آمادگی** | ۳۴ آیتم، ۱۰۰ امتیاز؛ هر آیتم با یک دستور سنجیده می‌شود (فایل `PRODUCTION-READINESS.md`) |
-| **Runbook** | سند عملیات: چطور سرویس را روشن، خاموش، راه‌اندازی دوباره و برگردان کنیم و لاگ را کجا ببینیم. برای کسی که ساعت سه نیمه‌شب بیدار شده و پروژه را نمی‌شناسد |
-| **Demo** | پنج دقیقه که نشان می‌دهد پروژه کار می‌کند، خراب می‌شود و برمی‌گردد. هر ادعا یک مدرک روی صفحه دارد |
-| **نسخه‌ی `v1.0.0`** | نشانه‌ی «این نسخه تحویل شده است»؛ یک tag روی `main` |
+| **clean clone** | A folder that has only the Git content. Anything that did not come from Git (keys, data, venv) must arrive from the right place, or the project is not reproducible |
+| **readiness checklist** | 34 items, 100 points; each item is measured with one command (file `PRODUCTION-READINESS.md`) |
+| **Runbook** | An operations document: how to start, stop, restart and roll back the service and where to look at the logs. For someone who woke up at 3 AM and does not know the project |
+| **Demo** | Five minutes that show the project works, breaks and recovers. Every claim has evidence on the screen |
+| **version `v1.0.0`** | The mark of "this version is delivered"; a tag on `main` |
 
-مسیر امروز:
+Today's path:
 
 ```text
 Gitea  ->  git clone (~/work/churn-clean)  ->  .env + dvc pull + dvc repro --force
@@ -47,34 +45,34 @@ Gitea  ->  git clone (~/work/churn-clean)  ->  .env + dvc pull + dvc repro --for
    ->  Prometheus/Grafana + drift  ->  readiness_check.sh  ->  RUNBOOK, DEMO, tag v1.0.0  ->  Demo
 ```
 
-## نتیجه‌ی نهایی
+## End result
 
-- پوشه‌ی `~/work/churn-clean` که از صفر clone شده و کل زنجیره را اجرا کرده است
-- <bdi dir="rtl">image به نام `churn-api:1.0.0` در registry و روی cluster</bdi>
-- امتیاز آمادگی ۸۰ یا بیشتر از `scripts/readiness_check.sh`
-- <bdi dir="rtl">`README.md`، `RUNBOOK.md` و `DEMO.md` کامل (بدون جای‌نگهدار)</bdi>
-- <bdi dir="rtl">tag `v1.0.0` روی `main`، و یک Demo پنج‌دقیقه‌ای</bdi>
+- The folder `~/work/churn-clean`, cloned from scratch, that ran the whole chain
+- The image `churn-api:1.0.0` in the registry and on the cluster
+- A readiness score of 80 or more from `scripts/readiness_check.sh`
+- `README.md`, `RUNBOOK.md` and `DEMO.md` complete (no placeholders left)
+- The tag `v1.0.0` on `main`, and a five-minute Demo
 
-## فایل‌های این پوشه
+## Files in this folder
 
-| فایل | مقصد در پروژه | کار |
+| File | Destination in project | Purpose |
 | --- | --- | --- |
-| `scripts/readiness_check.sh` | پوشه‌ی `scripts/` | امتیازدهی خودکار به ۳۴ آیتم |
-| `RUNBOOK.md` | ریشه‌ی پروژه (جای فایل کوچک جلسه‌ی ۱۰) | Runbook آماده برای سرویس Churn؛ فقط جای‌نگهدارها را پر می‌کنید |
-| `DEMO.md` | ریشه‌ی پروژه | متن Demo پنج‌دقیقه‌ای با زمان‌بندی |
-| `README.project.md` | ریشه‌ی پروژه با نام `README.md` | صفحه‌ی اول مخزن (تا حالا خالی بود) |
-| `Makefile` | ریشه‌ی پروژه (جای Makefile جلسه‌ی ۱۳) | هدف‌های تازه‌ی `demo-check` و `readiness` |
-| `PRODUCTION-READINESS.md` | فقط بخوانید | فهرست آیتم‌ها، امتیاز، جلسه و دستور بررسی |
-| `STORYTELLING.md` | فقط بخوانید | راهنمای Demo، جمله‌های رزومه، سؤال‌های دفاع |
-| `preflight.sh` | اجرا از همین پوشه | بررسی آمادگی پیش از کلاس |
+| `scripts/readiness_check.sh` | `scripts/` folder | Automatic scoring of the 34 items |
+| `RUNBOOK.md` | Project root (replaces the small Session 10 file) | A ready Runbook for the Churn service; you only fill in the placeholders |
+| `DEMO.md` | Project root | The text of the five-minute Demo with timing |
+| `README.project.md` | Project root, named `README.md` | The first page of the repository (it was empty until now) |
+| `Makefile` | Project root (replaces the Session 13 Makefile) | New targets `demo-check` and `readiness` |
+| `PRODUCTION-READINESS.md` | Read only | The list of items, points, session and the check command |
+| `STORYTELLING.md` | Read only | Demo guide, résumé sentences, defense questions |
+| `preflight.sh` | Run from this folder | Readiness check before class |
 
-توضیح فایل‌ها به فارسی: [CODE.md](CODE.md).
+Explanation of the files: [CODE.md](CODE.md).
 
 ---
 
-## گام ۱ — clone تمیز، داده و pipeline (۱۸ دقیقه)
+## Step 1 — Clean clone, data and pipeline (18 min)
 
-آدرس مخزن را از پروژه‌ی قدیمی می‌خوانیم (فقط خواندن) و در یک پوشه‌ی تازه clone می‌کنیم:
+We read the repository address from the old project (read only) and clone into a fresh folder:
 
 ```bash
 git clone "$(git -C ~/work/churn-mlops remote get-url origin)" ~/work/churn-clean
@@ -84,19 +82,19 @@ git clone "$(git -C ~/work/churn-mlops remote get-url origin)" ~/work/churn-clea
 cd ~/work/churn-clean && git describe --tags
 ```
 
-انتظار: `v0.11.0` (یا چیزی مثل `v0.11.0-2-g1a2b3c4` اگر تکلیف‌ها را merge کرده‌اید).
+Expected: `v0.11.0` (or something like `v0.11.0-2-g1a2b3c4` if you merged the homework).
 
-حالا ببینید چه چیزهایی **نیست**:
+Now see what is **not** there:
 
 ```bash
 ls -a
 ```
 
-انتظار: فایل‌های Git هست (`Makefile`، `chart`، `monitoring`، `.env.example`، …) ولی نه `.env`، نه `.venv`، نه `models/`، و در `data/raw/` فقط `churn.csv.dvc` (pointer) هست.
+Expected: the Git files are there (`Makefile`, `chart`, `monitoring`, `.env.example`, ...) but no `.env`, no `.venv`, no `models/`, and in `data/raw/` only `churn.csv.dvc` (the pointer).
 
-### کلیدها: فایل `.env`
+### The keys: the `.env` file
 
-کلیدها در Git نمی‌آیند (جلسه‌ی ۳). نمونه را کپی کنید و کلیدهای آزمایشگاه را از `~/mlops-lab/compose/.env` بگیرید:
+The keys do not come in Git (Session 3). Copy the example and take the lab keys from `~/mlops-lab/compose/.env`:
 
 ```bash
 cp .env.example .env
@@ -126,17 +124,17 @@ EOF
 set -a; source .env; set +a
 ```
 
-> رمز را با `cat .env` روی صفحه نیاورید (جلسه‌ی پخش صفحه یا ضبط ویدئو ممکن است در کار باشد).
+> Do not print the secret on the screen with `cat .env` (a screen-sharing session or a video recording may be going on).
 
-### کتابخانه‌ها و کلیدهای DVC
+### Libraries and the DVC keys
 
 ```bash
 uv sync
 ```
 
-انتظار: چند ده سطر `+ نام==نسخه` و در پایان `Installed ... packages`. (`.venv` از صفر ساخته می‌شود؛ بار اول حدود ۷۰ ثانیه.)
+Expected: a few dozen lines `+ name==version` and at the end `Installed ... packages`. (`.venv` is built from zero; about 70 seconds the first time.)
 
-فایل `.dvc/config` در Git هست (آدرس remote)، ولی کلیدها نه. دو دستور جلسه‌ی ۴:
+The file `.dvc/config` is in Git (the remote address), but the keys are not. The two Session 4 commands:
 
 ```bash
 uv run dvc remote modify --local storage access_key_id "$AWS_ACCESS_KEY_ID"
@@ -146,71 +144,71 @@ uv run dvc remote modify --local storage access_key_id "$AWS_ACCESS_KEY_ID"
 uv run dvc remote modify --local storage secret_access_key "$AWS_SECRET_ACCESS_KEY"
 ```
 
-### داده، مدل و pipeline
+### Data, model and pipeline
 
 ```bash
 uv run dvc pull
 ```
 
-انتظار: `5 files fetched and 4 files added` (عددها کمی فرق کند، مشکلی نیست). این دستور هم داده و هم `models/model.joblib` را از S3 می‌آورد.
+Expected: `5 files fetched and 4 files added` (the numbers may differ a little; that is fine). This command brings both the data and `models/model.joblib` from S3.
 
 ```bash
 uv run dvc repro
 ```
 
-انتظار: `Data and pipelines are up to date.` و **هیچ run تازه‌ای در MLflow ساخته نمی‌شود**. این رفتار درست DVC است: همه‌چیز همان است که در `dvc.lock` ثبت شده. ولی ما می‌خواهیم ثابت کنیم این کد روی ماشین تازه همان عددها را می‌سازد، پس اجرای اجباری:
+Expected: `Data and pipelines are up to date.` and **no new run is created in MLflow**. This is DVC's correct behavior: everything is the same as recorded in `dvc.lock`. But we want to prove that this code builds the same numbers on a fresh machine, so we force the run:
 
 ```bash
 uv run dvc repro --force
 ```
 
-انتظار (حدود یک دقیقه): سه stage اجرا می‌شود و در آخر چیزی مثل `{'roc_auc': 0.7493, 'f1': 0.701}` و خط `mlflow: run ... logged to experiment 'churn'`.
+Expected (about one minute): the three stages run and at the end you see something like `{'roc_auc': 0.7493, 'f1': 0.701}` and the line `mlflow: run ... logged to experiment 'churn'`.
 
 ```bash
 uv run dvc metrics show
 ```
 
-انتظار: `metrics.json  0.701  0.7493` (عدد شما همان است که در `~/work/churn-mlops/metrics.json` دارید). **اگر دو عدد برابرند، بازتولید ثابت شد.**
+Expected: `metrics.json  0.701  0.7493` (your numbers are the ones in `~/work/churn-mlops/metrics.json`). **If the two numbers are equal, reproducibility is proven.**
 
 ```bash
 make runs
 ```
 
-انتظار: جدول runها و در آخر یک run تازه. (`make register` و `make promote` را نزنید: `@champion` فعلی شما سالم است. روی یک ماشین کاملاً نو با MLflow خالی این دو دستور لازم‌اند؛ مدرس نشان می‌دهد.)
+Expected: a table of runs and a new run at the end. (Do not run `make register` and `make promote`: your current `@champion` is healthy. On a completely new machine with an empty MLflow these two commands are needed; the instructor shows this.)
 
-> **زمان:** تا دقیقه‌ی ۱۸ باید اینجا باشید.
+> **Time:** you should be here by minute 18.
 
 ---
 
-## گام ۲ — کیفیت، image، scan و اجرای container (۱۲ دقیقه)
+## Step 2 — Quality, image, scan and running the container (12 min)
 
 ```bash
 make lint
 ```
 
-انتظار: `All checks passed!` و `... files already formatted`.
+Expected: `All checks passed!` and `... files already formatted`.
 
 ```bash
 make test
 ```
 
-انتظار: `26 passed` (یا بیشتر اگر تست اضافه کرده‌اید؛ حدود ۳۰ ثانیه).
+Expected: `26 passed` (or more if you added tests; about 30 seconds).
 
-<bdi dir="rtl">image با **tag تازه‌ی `1.0.0`** ساخته می‌شود تا با `0.7.0` قدیمی قاطی نشود:</bdi>
+The image is built with the **new tag `1.0.0`** so it does not get mixed up with the old `0.7.0`:
 
 ```bash
 make image TAG=1.0.0
 ```
 
-انتظار: چند دقیقه حداکثر؛ آخرش `naming to docker.io/library/churn-api:1.0.0`.
+Expected: a few minutes at most; at the end `naming to docker.io/library/churn-api:1.0.0`.
 
 ```bash
 make scan TAG=1.0.0
 ```
 
-انتظار: جدول‌هایی که ستون `Vulnerabilities` آن‌ها `0` است و بدون `Error`. اگر قرمز شد، جدول را بخوانید و کتابخانه‌ای را که `Fixed Version` دارد ارتقا دهید (جدول عیب‌یابی).
+Expected: tables whose `Vulnerabilities` column is `0`, and no `Error`. If it turns red, read the table and upgrade the library that has a `Fixed Version` (see the troubleshooting table).
 
-<bdi dir="rtl">container را کنار MLflow اجرا کنید. (دستور `make run-image` را اینجا **نمی‌زنیم**: نام و پورت ثابت دارد و با container قدیمی شما قاطی می‌شود.)</bdi>
+Run the container next to MLflow. (We do **not** run `make run-image` here: it has a fixed name and port and would clash with your old container.)
 
 ```bash
 docker run -d --name churn-clean-api --network mlops-lab -p 127.0.0.1:8011:8000 -e MLFLOW_TRACKING_URI=http://mlflow:5000 churn-api:1.0.0
@@ -220,15 +218,15 @@ docker run -d --name churn-clean-api --network mlops-lab -p 127.0.0.1:8011:8000 
 curl -s http://localhost:8011/ready
 ```
 
-انتظار (بعد از حدود ۱۰ ثانیه؛ اگر `connection reset` دیدید چند ثانیه صبر کنید): `{"status":"ready","model_version":"2"}`. شماره‌ی نسخه همان `@champion` شماست.
+Expected (after about 10 seconds; if you see `connection reset`, wait a few seconds): `{"status":"ready","model_version":"2"}`. The version number is that of your `@champion`.
 
 ```bash
 curl -s -X POST http://localhost:8011/predict -H 'Content-Type: application/json' -d @examples/customer.json
 ```
 
-انتظار: `{"churn_probability": ... ,"churn": ... ,"threshold":0.5,"model_version":"2"}`.
+Expected: `{"churn_probability": ... ,"churn": ... ,"threshold":0.5,"model_version":"2"}`.
 
-<bdi dir="rtl">container آزمایشی را پاک کنید (فقط همین یکی، با نام کامل) و image را به registry بفرستید:</bdi>
+Remove the test container (only this one, by its full name) and push the image to the registry:
 
 ```bash
 docker rm -f churn-clean-api
@@ -238,29 +236,29 @@ docker rm -f churn-clean-api
 make push TAG=1.0.0
 ```
 
-انتظار: `1.0.0: digest: sha256:... size: ...`.
+Expected: `1.0.0: digest: sha256:... size: ...`.
 
-> **زمان:** تا دقیقه‌ی ۳۰ باید اینجا باشید.
+> **Time:** you should be here by minute 30.
 
 ---
 
-## گام ۳ — Kubernetes، Helm و Traefik (۱۵ دقیقه)
+## Step 3 — Kubernetes, Helm and Traefik (15 min)
 
-<bdi dir="rtl">cluster و Traefik از جلسه‌ی ۱۱ و ۱۲ هستند. اگر خاموش‌اند: `docker start kind-registry mlops-control-plane`.</bdi>
+The cluster and Traefik are from Sessions 11 and 12. If they are stopped: `docker start kind-registry mlops-control-plane`.
 
 ```bash
 kubectl --context kind-mlops get nodes
 ```
 
-انتظار: یک node با وضعیت `Ready`.
+Expected: one node with the status `Ready`.
 
-<bdi dir="rtl">release قبلی را با image تازه ارتقا دهید. این یک **revision جدید Helm** هم می‌سازد:</bdi>
+Upgrade the previous release with the new image. This also creates a **new Helm revision**:
 
 ```bash
 make helm-deploy STAGE=dev HELM_ARGS="--set image.tag=1.0.0"
 ```
 
-انتظار: `STATUS: deployed` و `REVISION: <عدد>`.
+Expected: `STATUS: deployed` and `REVISION: <number>`.
 
 ```bash
 curl -s http://churn.localhost:8080/ready
@@ -270,87 +268,87 @@ curl -s http://churn.localhost:8080/ready
 make helm-status
 ```
 
-انتظار: در جدول `helm list` ستون `UPDATED` تازه است، و پاد `1/1 Running` (یا همان تعداد replica که دارید).
+Expected: in the `helm list` table the `UPDATED` column is recent, and the pod is `1/1 Running` (or however many replicas you have).
 
 ```bash
 kubectl --context kind-mlops -n churn get deployment churn-api -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
 ```
 
-انتظار: `localhost:5001/churn-api:1.0.0`. یعنی سرویس زنده از image‌ی ساخته شده در clone تمیز است.
+Expected: `localhost:5001/churn-api:1.0.0`. This means the live service is from the image built in the clean clone.
 
-### خرابی و بازگشت (هسته‌ی Demo)
+### Failure and rollback (the core of the Demo)
 
-عمداً یک مدل ناموجود بدهید. با `--timeout 30s` منتظر نمی‌مانیم:
+Deliberately give a model that does not exist. With `--timeout 30s` we do not wait long:
 
 ```bash
 make helm-deploy STAGE=dev HELM_ARGS="--set image.tag=1.0.0 --set config.modelUri=models:/churn/99 --timeout 30s"
 ```
 
-انتظار (بعد از ۳۰ ثانیه): `Error: UPGRADE FAILED: ... context deadline exceeded` و `make: *** [helm-deploy] Error 1`. این خطا **مورد انتظار** است.
+Expected (after 30 seconds): `Error: UPGRADE FAILED: ... context deadline exceeded` and `make: *** [helm-deploy] Error 1`. This error is **expected**.
 
 ```bash
 kubectl --context kind-mlops -n churn get pods
 ```
 
-انتظار: یک پاد جدید `0/1 Running` (readiness probe رد می‌شود) **و** پاد قبلی `1/1 Running`.
+Expected: a new pod `0/1 Running` (the readiness probe fails) **and** the previous pod `1/1 Running`.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' http://churn.localhost:8080/ready
 ```
 
-انتظار: `200`. کاربر خرابی را ندید. حالا revision سالم را پیدا کنید:
+Expected: `200`. The user did not see the failure. Now find the healthy revision:
 
 ```bash
 make helm-status
 ```
 
-در جدول `helm history`، revisionی را بخوانید که `deployed` بود و پیش از خطا (revision با وضعیت `failed` نیست). بازگردانید:
+In the `helm history` table, find the revision that was `deployed` before the error (not the revision with the status `failed`). Roll back:
 
 ```bash
-make helm-rollback REV=<شماره‌ی revision سالم>
+make helm-rollback REV=<good-revision-number>
 ```
 
-انتظار: `Rollback was a success! Happy Helming!` و در `make helm-status` یک revision تازه با توضیح `Rollback to ...`.
+Expected: `Rollback was a success! Happy Helming!` and in `make helm-status` a new revision with the description `Rollback to ...`.
 
 ```bash
 curl -s http://churn.localhost:8080/ready
 ```
 
-> **زمان:** تا دقیقه‌ی ۴۵ باید اینجا باشید.
+> **Time:** you should be here by minute 45.
 
 ---
 
-## گام ۴ — مانیتورینگ، drift و امتیاز آمادگی (۱۳ دقیقه)
+## Step 4 — Monitoring, drift and the readiness score (13 min)
 
 ```bash
 make mon-status
 ```
 
-اگر دو سطر `churn-api up` و `prometheus up` دیدید، مانیتورینگ جلسه‌ی ۱۳ روشن است. در غیر این صورت:
+If you see the two lines `churn-api up` and `prometheus up`, the Session 13 monitoring is running. If not:
 
 ```bash
 API_TAG=1.0.0 make mon-up
 ```
 
-ترافیک بسازید و Grafana را باز کنید (`http://localhost:3001`، کاربر `admin`، رمز `mlops-lab`، داشبورد «Churn API: RED metrics»):
+Create traffic and open Grafana (`http://localhost:3001`, user `admin`, password `mlops-lab`, dashboard "Churn API: RED metrics"):
 
 ```bash
 make load RPS=10 DURATION=30 BAD=0.1
 ```
 
-انتظار: `status codes: {200: ..., 422: ...}` و روی داشبورد Rate بالا می‌رود.
+Expected: `status codes: {200: ..., 422: ...}` and the Rate goes up on the dashboard.
 
-گزارش drift (بار اول چند ده ثانیه طول می‌کشد، چون Evidently نصب می‌شود):
+The drift report (the first time takes a few dozen seconds, because Evidently is installed):
 
 ```bash
 make drift
 ```
 
-انتظار: جدول ستون‌ها و `3 of 7 columns drifted` و فایل `reports/drift-v1-v2.html`.
+Expected: a table of columns, `3 of 7 columns drifted` and the file `reports/drift-v1-v2.html`.
 
-### امتیاز آمادگی
+### The readiness score
 
-فایل‌های جلسه را کپی کنید:
+Copy the session files:
 
 ```bash
 S=~/mlops-lab/s14
@@ -360,13 +358,13 @@ S=~/mlops-lab/s14
 cp $S/scripts/readiness_check.sh scripts/ && cp $S/Makefile .
 ```
 
-فهرست آیتم‌ها را در `$S/PRODUCTION-READINESS.md` یک بار بخوانید، بعد:
+Read the list of items in `$S/PRODUCTION-READINESS.md` once, then:
 
 ```bash
 TAG=1.0.0 scripts/readiness_check.sh
 ```
 
-انتظار: ۶ گروه A تا F، خط‌های `PASS` سبز و `FAIL` قرمز با «چطور درست کنم» زیر هر کدام. حدود ۴۰ ثانیه طول می‌کشد (pytest و Trivy). سه امتیاز CI (`O2`) بدون رمز Gitea `SKIP` می‌شود؛ برای سنجش آن:
+Expected: 6 groups A to F, green `PASS` lines and red `FAIL` lines with a "how to fix it" under each one. It takes about 40 seconds (pytest and Trivy). The three CI points (`O2`) are `SKIP`ped without the Gitea password; to measure them:
 
 ```bash
 export GITEA_USER=student; read -rs -p "Gitea password: " GITEA_PASSWORD; export GITEA_PASSWORD; echo
@@ -376,19 +374,19 @@ export GITEA_USER=student; read -rs -p "Gitea password: " GITEA_PASSWORD; export
 TAG=1.0.0 scripts/readiness_check.sh
 ```
 
-(به جای `student` نام کاربری Gitea خودتان را بگذارید. رمز تایپ‌شده نمایش داده نمی‌شود و جایی ذخیره نمی‌شود. بعد از پایان `unset GITEA_PASSWORD` بزنید.)
+(Replace `student` with your own Gitea user name. The password you type is not shown and not saved anywhere. When you finish, run `unset GITEA_PASSWORD`.)
 
-حالت انتظار در این لحظه: حدود ۸۰ امتیاز؛ آیتم‌های `X1` تا `X3` و `X5` قرمزند چون هنوز سند ندارید. این‌ها گام بعد است.
+What to expect at this point: about 80 points; the items `X1` to `X3` and `X5` are red because you do not have the documents yet. That is the next step.
 
-> **زمان:** تا دقیقه‌ی ۵۸ باید اینجا باشید.
+> **Time:** you should be here by minute 58.
 
 ---
 
-## گام ۵ — سندها، نسخه‌ی v1.0.0 و Demo (۱۷ دقیقه)
+## Step 5 — Documents, version v1.0.0 and the Demo (17 min)
 
-### سندها (۷ دقیقه)
+### The documents (7 min)
 
-روی یک شاخه‌ی تازه کار کنید:
+Work on a new branch:
 
 ```bash
 git switch -c release/v1.0.0
@@ -398,27 +396,27 @@ git switch -c release/v1.0.0
 cp $S/RUNBOOK.md $S/DEMO.md . && cp $S/README.project.md README.md
 ```
 
-سه فایل را با ویرایشگر باز کنید و:
+Open the three files in an editor and:
 
-1. هر جای‌نگهدار را (علامت کوچک‌تر، کلمه‌ی FILL با حروف بزرگ، دو نقطه و یک راهنما) با متن و عدد **خودتان** عوض کنید. عددها را از خروجی‌های همین جلسه بردارید (metrics، امتیاز، p95 از Grafana).
-2. بند راهنمای اول هر فایل (که می‌گوید «این بند را پاک کنید») را پاک کنید.
-3. در `RUNBOOK.md` یک حادثه‌ی واقعی که امروز دیدید (مثلاً خطای مدل ناموجود) را در جدول `Known incidents` بنویسید.
+1. Replace every placeholder (a "less than" sign, the capital word FILL, a colon and a hint) with **your own** text and numbers. Take the numbers from this session's outputs (metrics, score, p95 from Grafana).
+2. Delete the guide paragraph at the top of each file (the one that says "delete this paragraph").
+3. In `RUNBOOK.md`, write a real incident you saw today (for example the error with the model that does not exist) in the `Known incidents` table.
 
-تا چیزی از جای‌نگهدار مانده، این دستور خطوط باقی‌مانده را نشان می‌دهد:
+While anything is left of the placeholders, this command shows the remaining lines:
 
 ```bash
 grep -n 'FILL' README.md RUNBOOK.md DEMO.md
 ```
 
-انتظار: هیچ خروجی. بعد دوباره امتیاز:
+Expected: no output. Then check the score again:
 
 ```bash
 make readiness TAG=1.0.0
 ```
 
-انتظار: `X1` و `X2` و `X3` سبز، امتیاز ۹۰ یا بیشتر (بدون بررسی CI حدود ۹۷؛ با CI سبز ۱۰۰).
+Expected: `X1`, `X2` and `X3` green, a score of 90 or more (about 97 without the CI check; 100 with green CI).
 
-### <bdi dir="rtl">commit، merge و tag (۳ دقیقه)</bdi>
+### Commit, merge and tag (3 min)
 
 ```bash
 git add README.md RUNBOOK.md DEMO.md scripts/readiness_check.sh Makefile
@@ -432,7 +430,7 @@ git commit -m "docs: README, RUNBOOK, DEMO and readiness check (capstone)"
 git push -u origin release/v1.0.0
 ```
 
-در Gitea یک Pull Request بسازید. اجرای `ci` را ببینید، Merge کنید، بعد:
+In Gitea create a Pull Request. Watch the `ci` run, Merge, then:
 
 ```bash
 git switch main && git pull
@@ -446,73 +444,73 @@ git tag -a v1.0.0 -m "Capstone: churn mini production"
 git push origin v1.0.0
 ```
 
-### <bdi dir="rtl">Demo و دفاع (۷ دقیقه برای هر زوج؛ بقیه تماشا)</bdi>
+### Demo and defense (7 minutes for each pair; the rest watch)
 
-دو نفر دو نفر. هر نفر: Demo پنج‌دقیقه‌ای از روی `DEMO.md` (مدرس زمان می‌گیرد)، بعد سؤال از فهرست `STORYTELLING.md` بخش ۳ (مدرس یا هم‌گروه). ده دقیقه قبل `make demo-check` بزنید. ترتیب: نفر اول Demo، نفر دوم سؤال می‌کند؛ بعد برعکس.
+Work in pairs. Each person: a five-minute Demo from `DEMO.md` (the instructor keeps time), then a question from the list in `STORYTELLING.md` part 3 (from the instructor or your partner). Run `make demo-check` ten minutes before. Order: the first person gives the Demo and the second asks the question; then swap.
 
 ---
 
-## بررسی پایان کار
+## Check that you are done
 
 ```bash
 TAG=1.0.0 ~/mlops-lab/scripts/verify.sh s14
 ```
 
-انتظار: ۷ بررسی، همه `[PASS]`. اگر خطی `[FAIL]` شد، زیر آن می‌گوید چه چیزی کم است. خروجی را برای مدرس بفرستید.
+Expected: 7 checks, all `[PASS]`. If a line is `[FAIL]`, the text under it tells you what is missing. Send the output to the instructor.
 
-## معیار پایان کار
+## Definition of Done
 
-- [ ] `~/work/churn-clean` از clone تمیز ساخته شد و بدون دست زدن به پروژه‌ی قدیمی اجرا شد
-- [ ] می‌دانید چرا بعد از clone نه `.env` داشتید نه `config.local` و چرا این درست است
-- [ ] `dvc repro --force` همان `roc_auc` و `f1` پروژه‌ی قدیمی را داد
-- [ ] می‌دانید چرا `dvc repro` بعد از `dvc pull` چیزی اجرا نکرد
-- [ ] image `churn-api:1.0.0` ساخته، scan و push شد، و release روی cluster از همین image است
-- [ ] خرابی (مدل ناموجود) را دیدید، سرویس هنوز ۲۰۰ می‌داد، و با `helm rollback` برگشتید
-- [ ] `scripts/readiness_check.sh` را اجرا کردید و می‌توانید بگویید کدام آیتم‌ها چرا قرمز بودند
-- [ ] `README.md`، `RUNBOOK.md` و `DEMO.md` پر شده‌اند (بدون جای‌نگهدار)
-- [ ] امتیاز آمادگی ۸۰ یا بیشتر است
-- [ ] `TAG=1.0.0 ~/mlops-lab/scripts/verify.sh s14` همه‌ی بررسی‌ها را `PASS` داد
-- [ ] tag `v1.0.0` روی `main` است و push شده
-- [ ] Demo پنج‌دقیقه‌ای را ارائه کردید و به یک سؤال دفاع جواب دادید
+- [ ] `~/work/churn-clean` was created from a clean clone and ran without touching the old project
+- [ ] You know why, after the clone, you had neither `.env` nor `config.local`, and why this is correct
+- [ ] `dvc repro --force` gave the same `roc_auc` and `f1` as the old project
+- [ ] You know why `dvc repro` ran nothing after `dvc pull`
+- [ ] The image `churn-api:1.0.0` was built, scanned and pushed, and the release on the cluster uses this image
+- [ ] You saw the failure (a model that does not exist), the service still returned 200, and you recovered with `helm rollback`
+- [ ] You ran `scripts/readiness_check.sh` and can say which items were red and why
+- [ ] `README.md`, `RUNBOOK.md` and `DEMO.md` are filled in (no placeholders)
+- [ ] The readiness score is 80 or more
+- [ ] `TAG=1.0.0 ~/mlops-lab/scripts/verify.sh s14` gave `PASS` for all checks
+- [ ] The tag `v1.0.0` is on `main` and pushed
+- [ ] You gave the five-minute Demo and answered one defense question
 
-## عیب‌یابی
+## Troubleshooting
 
-| نشانه | علت | راه‌حل |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| `git clone` خطای `Could not resolve host` یا `Connection refused` | Gitea خاموش است | `cd ~/mlops-lab/compose && docker compose up -d gitea` |
-| `dvc pull`: `403` یا `Unable to locate credentials` | `.dvc/config.local` نیست (هیچ‌وقت در clone نمی‌آید) | `set -a; source .env; set +a`، بعد دو دستور `dvc remote modify --local` گام ۱ |
-| `dvc pull`: `Could not connect to the endpoint URL` | SeaweedFS خاموش است یا پورت `8333` را برنامه‌ی دیگری دارد | `docker compose ps` در `~/mlops-lab/compose`؛ `docker compose up -d seaweedfs` |
-| `uv sync` کند است یا `error sending request` | PyPI در دسترس نیست | اینترنت یا mirror مدرس (`UV_DEFAULT_INDEX`) |
-| `dvc repro` می‌گوید `up to date` و run تازه‌ای در MLflow نیست | رفتار درست DVC بعد از `dvc pull` | `uv run dvc repro --force` |
-| `dvc repro --force`: `MLflow server not reachable` | MLflow خاموش است یا `.env` را `source` نکرده‌اید | `set -a; source .env; set +a`؛ `curl http://localhost:5050/health` |
-| `make image`: `failed to resolve source metadata for docker.io/docker/dockerfile:1` | خط اول Dockerfile از Docker Hub می‌پرسد و اینترنت قطع است | خط `# syntax=docker/dockerfile:1` را پاک و commit کنید (جلسه‌ی ۱۳) |
-| `make scan` قرمز با یک شناسه‌ی `CVE` | کتابخانه‌ی قدیمی مانده است؛ ستون `Fixed Version` راه‌حل را نشان می‌دهد | ستون `Library` و `Fixed Version` را بخوانید؛ `uv lock --upgrade-package NAME` و سپس commit. مرحله‌ی scan را حذف نکنید |
-| `make scan`: `unable to initialize the DB` یا `--skip-db-update ... no such file` | پایگاه Trivy در `~/.cache/trivy` نیست | `~/mlops-lab/scripts/install-from-bundle.sh` یا از مدرس بپرسید |
-| `docker run`: `Conflict. The container name "/churn-clean-api" is already in use` | اجرای قبلی هنوز هست | `docker rm -f churn-clean-api` |
-| `curl localhost:8011/ready` برابر `503` | `@champion` نیست یا MLflow خاموش بود | `make models`؛ MLflow را بالا بیاورید و container را با `docker rm -f` پاک و دوباره اجرا کنید |
-| `helm-deploy`: `no matches for kind` یا `Kubernetes cluster unreachable` | cluster خاموش است | `docker start kind-registry mlops-control-plane`؛ `kubectl --context kind-mlops get nodes` |
-| پاد `ImagePullBackOff` | `make push TAG=1.0.0` را نزده‌اید یا registry خاموش است | `curl localhost:5001/v2/churn-api/tags/list` باید `1.0.0` را نشان دهد؛ `docker start kind-registry` |
-| `curl churn.localhost:8080` جواب نمی‌دهد | Traefik یا Ingress نیست، یا پورت ۸۰۸۰ برنامه‌ی دیگری دارد | `kubectl --context kind-mlops -n traefik get pods`؛ `make ingress-up`؛ در Linux/WSL قدیمی: `curl -H 'Host: churn.localhost' localhost:8080/ready` |
-| `helm-deploy` با مدل ناموجود زمان زیادی صبر می‌کند | `--timeout 30s` را در `HELM_ARGS` ننوشته‌اید (پیش‌فرض ۱۲۰ ثانیه) | `HELM_ARGS="... --timeout 30s"` |
-| `helm rollback`: `release has no deployed ...` یا شماره‌ی revision نمی‌شناسد | شماره‌ی نادرست | `make helm-status` و یک revision با وضعیت `deployed` یا `superseded` که قبل از خرابی بود |
-| `make mon-up`: `port is already allocated` | مانیتورینگ جلسه‌ی ۱۳ هنوز روشن است | `make mon-status`؛ اگر هر دو `up` هستند، دوباره بالا آوردن لازم نیست |
-| `make drift`: `No module named 'evidently'` | با `python` مستقیم اجرا کرده‌اید | حتماً `make drift` |
-| `readiness_check.sh`: آیتم‌های سرویس و cluster قرمزند | آدرس‌ها پیش‌فرض نیستند یا سرویس خاموش است | `make demo-check`؛ متغیرهای `SERVICE_URL`، `KCTX` را مطابق راهنمای بالای اسکریپت بدهید |
-| `readiness_check.sh`: `S5` قرمز با «image or trivy missing» | `TAG` را نداده‌اید (پیش‌فرض `0.7.0`) | `TAG=1.0.0 scripts/readiness_check.sh` |
-| `readiness_check.sh`: `R6` قرمز (`dvc status` تمیز نیست) | `dvc pull` یا `dvc repro` را نزده‌اید | `uv run dvc pull` و `uv run dvc status` |
-| `readiness_check.sh`: `X4` قرمز | فایلی تغییر کرده و commit نشده | `git status`؛ commit کنید (گام ۵) |
-| `verify.sh s14`: `s14_tag` قرمز | tag را روی شاخه‌ی `release/...` زده‌اید یا PR را Merge نکرده‌اید | بعد از Merge: `git switch main && git pull`، سپس tag را بزنید و `git push origin v1.0.0` |
-| Windows: دستورها خطای عجیب می‌دهند | از PowerShell استفاده می‌کنید | همه‌ی دستورها را داخل WSL Ubuntu بزنید |
+| `git clone` error `Could not resolve host` or `Connection refused` | Gitea is stopped | `cd ~/mlops-lab/compose && docker compose up -d gitea` |
+| `dvc pull`: `403` or `Unable to locate credentials` | `.dvc/config.local` is missing (it never comes with a clone) | `set -a; source .env; set +a`, then the two `dvc remote modify --local` commands from Step 1 |
+| `dvc pull`: `Could not connect to the endpoint URL` | SeaweedFS is stopped or another program has port `8333` | `docker compose ps` in `~/mlops-lab/compose`; `docker compose up -d seaweedfs` |
+| `dvc pull`: `Missing cache files` and `Checkout failed for following targets: models/model.joblib` | In the main project you ran `dvc repro` and committed `dvc.lock` but did not run `dvc push`; the model is only on your laptop | In `~/work/churn-mlops`: `set -a; source .env; set +a` and `uv run dvc push`; then in `~/work/churn-clean` run `uv run dvc pull` again |
+| `uv sync` is slow or `error sending request` | PyPI is not reachable | Internet or the instructor's mirror (`UV_DEFAULT_INDEX`) |
+| `dvc repro` says `up to date` and there is no new run in MLflow | The correct DVC behavior after `dvc pull` | `uv run dvc repro --force` |
+| `dvc repro --force`: `MLflow server not reachable` | MLflow is stopped or you did not `source` `.env` | `set -a; source .env; set +a`; `curl http://localhost:5050/health` |
+| `make image`: `failed to resolve source metadata for docker.io/docker/dockerfile:1` | The first line of the Dockerfile asks Docker Hub and the internet is down | Delete the line `# syntax=docker/dockerfile:1` and commit (Session 13) |
+| `make scan` is red with a `CVE` ID | The old library is still in use; the `Fixed Version` column shows the fix | Read the `Library` and `Fixed Version` columns; `uv lock --upgrade-package NAME` and then commit. Do not remove the scan step |
+| `make scan`: `unable to initialize the DB` or `--skip-db-update ... no such file` | The Trivy database is not in `~/.cache/trivy` | `~/mlops-lab/scripts/install-from-bundle.sh` or ask the instructor |
+| `make scan` on macOS: `--skip-db-update cannot be specified on the first run` | On a Mac, Trivy keeps the database in `~/Library/Caches/trivy`, but the Makefile looks for it in `~/.cache/trivy` | Once: `ln -s ~/Library/Caches/trivy ~/.cache/trivy` and run `make scan` again |
+| `docker run`: `Conflict. The container name "/churn-clean-api" is already in use` | The previous run is still there | `docker rm -f churn-clean-api` |
+| `curl localhost:8011/ready` gives `503` | There is no `@champion` or MLflow was stopped | `make models`; bring MLflow up, then remove the container with `docker rm -f` and run it again |
+| `helm-deploy`: `no matches for kind` or `Kubernetes cluster unreachable` | The cluster is stopped | `docker start kind-registry mlops-control-plane`; `kubectl --context kind-mlops get nodes` |
+| The pod is `ImagePullBackOff` | You did not run `make push TAG=1.0.0` or the registry is stopped | `curl localhost:5001/v2/churn-api/tags/list` must show `1.0.0`; `docker start kind-registry` |
+| `curl churn.localhost:8080` does not answer | Traefik or the Ingress is missing, or another program has port 8080 | `kubectl --context kind-mlops -n traefik get pods`; `make ingress-up`; on Linux/WSL (older): `curl -H 'Host: churn.localhost' localhost:8080/ready` |
+| `helm-deploy` with the missing model waits a long time | You did not write `--timeout 30s` in `HELM_ARGS` (the default is 120 seconds) | `HELM_ARGS="... --timeout 30s"` |
+| `helm rollback`: `release has no deployed ...` or it does not know the revision number | A wrong number | `make helm-status` and pick a revision with the status `deployed` or `superseded` from before the failure |
+| `make mon-up`: `port is already allocated` | The Session 13 monitoring is still running | `make mon-status`; if both are `up`, you do not need to start it again |
+| `make drift`: `No module named 'evidently'` | You ran it with plain `python` | Always use `make drift` |
+| `readiness_check.sh`: the service and cluster items are red | The addresses are not the defaults or the service is stopped | `make demo-check`; set the variables `SERVICE_URL` and `KCTX` as described at the top of the script |
+| `readiness_check.sh`: `S5` is red with "image or trivy missing" | You did not pass `TAG` (the default is `0.7.0`) | `TAG=1.0.0 scripts/readiness_check.sh` |
+| `readiness_check.sh`: `R6` is red (`dvc status` is not clean) | You did not run `dvc pull` or `dvc repro` | `uv run dvc pull` and `uv run dvc status` |
+| `readiness_check.sh`: `X4` is red | A file changed and is not committed | `git status`; commit (Step 5) |
+| `verify.sh s14`: `s14_tag` is red | You created the tag on the `release/...` branch or did not Merge the PR | After the Merge: `git switch main && git pull`, then create the tag and `git push origin v1.0.0` |
+| Windows: commands give strange errors | You are using PowerShell | Run all commands inside WSL Ubuntu |
 
-**نگه‌دارید:** سرویس‌ها را بعد از جلسه هم پاک نکنید. `~/work/churn-clean` پروژه‌ی تحویلی شماست؛ پوشه‌ی `~/work/churn-mlops` را هر وقت خواستید نگه دارید یا بایگانی کنید. برای صرفه‌جویی در حافظه می‌توانید مانیتورینگ را خاموش کنید:
+**Keep:** do not delete the services after the session either. `~/work/churn-clean` is your delivered project; keep or archive the folder `~/work/churn-mlops` whenever you like. To save memory you can turn off monitoring:
 
 ```bash
 make mon-down
 ```
 
-## بعد از دوره
+## After the course
 
-- تکلیف اختیاری: ویدئوی ۳ دقیقه‌ای Demo ([HOMEWORK.md](HOMEWORK.md)).
-- دوره‌ی دوم (MLOps Production and Enterprise On-Prem): همین پروژه با ذخیره‌ساز واقعی AWS S3، Kubernetes سخت‌شده، GitOps با ArgoCD، KServe، canary، HITL و policy. اسلایدهای جلسه نقشه‌ی کامل و جدول نگاشت On-Prem و Cloud را دارند.
-
-</div>
+- Optional homework: a 3-minute Demo video ([HOMEWORK.md](HOMEWORK.md)).
+- The second course (MLOps Production and Enterprise On-Prem): the same project with real AWS S3 storage, hardened Kubernetes, GitOps with ArgoCD, KServe, canary, HITL and policy. The session slides have the full map and the On-Prem to Cloud mapping table.

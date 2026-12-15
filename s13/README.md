@@ -1,91 +1,89 @@
-<div dir="rtl">
+# Session 13 Lab — Smart CI, Monitoring and Drift
 
-# آزمایشگاه جلسه‌ی ۱۳ — CI هوشمند، مانیتورینگ و drift
+Up to Session 12 you built the service, packaged it and ran it on Kubernetes. But you still run everything **by hand**: you must remember to run lint and test, you build and scan the image yourself, and if the service breaks you only find out when someone tells you. In this session you automate three things.
 
-تا جلسه‌ی ۱۲ سرویس را ساختید، بسته‌بندی کردید و روی Kubernetes بردید. ولی هنوز همه‌چیز را **با دست** اجرا می‌کنید: lint و test را یادتان باشد بزنید، image را خودتان build و scan کنید، و اگر سرویس خراب شود فقط وقتی می‌فهمید که کسی به شما بگوید. در این جلسه سه کار را خودکار می‌کنید.
+First, **CI**: every time code reaches `main`, a machine (a runner on Gitea Actions) runs lint, test, build, scan and push in order. Second, **ML-specific CI**: every Pull Request that changes a model parameter retrains the model and writes a table of metric changes as a comment on that PR; and a scheduled workflow (retrain) builds a fresh model and marks it `@challenger`. Third, **monitoring**: Prometheus collects the API's numbers, Grafana shows them as three charts (Rate / Errors / Duration), and finally Evidently shows you how much the data-v2 dataset differs from data-v1 (**data drift**).
 
-اول، **CI**: هر بار که کدی وارد `main` می‌شود، یک ماشین (runner روی Gitea Actions) به‌ترتیب lint، test، build، scan و push را اجرا می‌کند. دوم، **CI مخصوص ML**: هر Pull Request که پارامتر مدل را عوض کند، مدل را دوباره آموزش می‌دهد و جدول تغییر metricها را خودش به‌صورت یک کامنت روی همان PR می‌نویسد؛ و یک workflow زمان‌بندی‌شده (retrain) مدل تازه می‌سازد و آن را `@challenger` می‌کند. سوم، **مانیتورینگ**: Prometheus اعداد API را جمع می‌کند، Grafana آن‌ها را به شکل سه نمودار Rate / Errors / Duration نشان می‌دهد، و در آخر با Evidently می‌بینید که داده‌ی نسخه‌ی ۲ چقدر با نسخه‌ی ۱ فرق دارد (**data drift**).
+Approximate time: 75 minutes.
 
-زمان تقریبی: ۷۵ دقیقه.
+## Before you start
 
-## پیش از شروع
-
-1. پروژه‌ی جلسه‌ی ۱۲ سالم باشد: `main` شامل tag `v0.10.0` است (پوشه‌ی `chart/`، فایل `k8s/ingress.yaml` و هدف‌های helm در Makefile).
-2. سرویس‌های آزمایشگاه روشن باشند: SeaweedFS، MLflow و Gitea (`docker compose ps` در `~/mlops-lab/compose`). `docker compose down -v` نزده باشید.
-3. <bdi dir="rtl">registry محلی (`localhost:5001`) روشن باشد و `churn-api:0.7.0` را داشته باشد (از جلسه‌ی ۹ و ۱۱). image `churn-api:0.7.0` روی لپ‌تاپ هم باشد (`docker image ls churn-api`).</bdi>
-4. <bdi dir="rtl">cluster جلسه‌ی ۱۱ و ۱۲ **لازم نیست** روشن باشد. این جلسه فقط Docker می‌خواهد. اگر کم‌حافظه‌اید، `kind` را خاموش کنید (`docker stop mlops-control-plane`).</bdi>
-5. **حافظه‌ی Docker حداقل ۶ گیگابایت.** در اوج کلاس این‌ها با هم روشن‌اند: MLflow و SeaweedFS و Gitea (از قبل)، runner و یک container برای هر job، و Prometheus و Grafana و API. سهم تازه‌ی این جلسه تقریباً ۱ تا ۱٫۲ گیگابایت است (جدول اندازه‌گیری در گام ۳).
-6. **اینترنت یا PyPI mirror لازم است.** هر job در CI کتابخانه‌های پروژه را با `uv sync` می‌گیرد و `docker build` هم همین کار را می‌کند. بدون اینترنت از مدرس بپرسید (مدرس mirror یا cache آماده می‌کند).
-7. <bdi dir="rtl">image برای job‌ها یعنی `mlops/ci-job:1.0` روی لپ‌تاپ باشد (از بسته‌ی آفلاین دوره با `~/mlops-lab/scripts/install-from-bundle.sh` نصب می‌شود). بدون آن runner هیچ job را شروع نمی‌کند.</bdi>
-8. بررسی آمادگی را اجرا کنید:
+1. Your Session 12 project must be healthy: `main` contains the tag `v0.10.0` (the `chart/` folder, the file `k8s/ingress.yaml` and the helm targets in the Makefile).
+2. The lab services must be running: SeaweedFS, MLflow and Gitea (`docker compose ps` in `~/mlops-lab/compose`). You must not have run `docker compose down -v`.
+3. The local registry (`localhost:5001`) must be running and must contain `churn-api:0.7.0` (from Sessions 9 and 11). The image `churn-api:0.7.0` should also be on your laptop (`docker image ls churn-api`).
+4. The cluster from Sessions 11 and 12 does **not** need to be running. This session only needs Docker. If you are short on memory, stop `kind` (`docker stop mlops-control-plane`).
+5. **Docker memory of at least 6 GB.** At the peak of the class these all run together: MLflow, SeaweedFS and Gitea (already running), the runner and one container per job, and Prometheus, Grafana and the API. This session's new share is about 1 to 1.2 GB (see the measurement table in Step 3).
+6. **You need internet or a PyPI mirror.** Every CI job fetches the project's libraries with `uv sync`, and `docker build` does the same. Without internet, ask the instructor (the instructor prepares a mirror or a cache).
+7. The image for the jobs, `mlops/ci-job:1.0`, must be on your laptop (it is installed from the course's offline bundle with `~/mlops-lab/scripts/install-from-bundle.sh`). Without it the runner does not start any job.
+8. Run the readiness check:
 
 ```bash
 ~/mlops-lab/s13/preflight.sh
 ```
 
-اگر خطایی داد، پیام آن راه‌حل را می‌گوید. بعد مخزن دوره را به‌روز کنید:
+If it reports an error, its message tells you the fix. Then update the course repo:
 
 ```bash
 git -C ~/mlops-lab pull
 ```
 
-> دانشجوهای Windows همه‌ی دستورها را داخل WSL Ubuntu اجرا کنند، نه PowerShell.
+> Windows users run all commands inside WSL Ubuntu, not PowerShell.
 
-## مفهوم‌ها در یک نگاه
+## Concepts at a glance
 
-| مفهوم | یک جمله |
+| Concept | One sentence |
 | --- | --- |
-| **CI** (Continuous Integration) | هر تغییر کد خودکار آزموده می‌شود، تا خرابی همان لحظه پیدا شود نه هفته‌ی بعد |
-| **Gitea Actions** | CI داخل خود Gitea؛ فایل‌های YAML در پوشه‌ی `.gitea/workflows/` تعریف می‌کنند چه چیزی، چه وقت اجرا شود |
-| **runner** | برنامه‌ای که job را از Gitea می‌گیرد و در یک container تازه اجرا می‌کند. اینجا `laptop-runner` با image به نام `mlops/ci-job:1.0` |
-| **pipeline** | زنجیره‌ی lint، test، build، scan و push. اگر یک مرحله قرمز شود، بعدی‌ها اجرا نمی‌شوند |
-| **metrics-diff** | جدول «metric روی main چقدر بود و روی این PR چقدر شد». تصمیم‌گیرنده‌ی Merge عدد را می‌بیند، نه حدس |
-| **retrain زمان‌بندی‌شده** | یک workflow که با ساعت (cron) یا با دکمه اجرا می‌شود، مدل را دوباره می‌سازد و فقط `@challenger` می‌کند. ارتقا به `@champion` هنوز کار آدم است |
-| **RED** | سه سؤال برای هر سرویس: **R**ate (چند درخواست در ثانیه)، **E**rrors (چند درصد خراب)، **D**uration (چقدر طول کشید) |
-| **Prometheus** | هر ۵ تا ۱۵ ثانیه به آدرس `/metrics` سرویس سر می‌زند و عددها را با زمان ذخیره می‌کند (روش pull) |
-| **Grafana** | از Prometheus می‌پرسد و نمودار می‌کشد. داشبورد ما یک فایل JSON در Git است، نه کلیک‌های دستی |
-| **alert rule** | یک سؤال Prometheus که اگر مدتی جوابش «بله» باشد، alert روشن (`firing`) می‌شود |
-| **data drift** | داده‌ی امروز با داده‌ای که مدل با آن آموزش دید فرق کرده است. Evidently این فرق را ستون‌به‌ستون می‌سنجد |
+| **CI** (Continuous Integration) | Every code change is tested automatically, so a failure is found right away, not next week |
+| **Gitea Actions** | CI built into Gitea; YAML files in the `.gitea/workflows/` folder define what runs and when |
+| **runner** | A program that takes a job from Gitea and runs it in a fresh container. Here it is `laptop-runner` with an image named `mlops/ci-job:1.0` |
+| **pipeline** | The chain lint, test, build, scan and push. If one step turns red, the next steps do not run |
+| **metrics-diff** | A table of "what the metric was on main and what it became on this PR". The person deciding on the Merge sees a number, not a guess |
+| **scheduled retrain** | A workflow that runs on a clock (cron) or with a button, rebuilds the model and only marks it `@challenger`. Promoting to `@champion` is still a human's job |
+| **RED** | Three questions for every service: **R**ate (how many requests per second), **E**rrors (what percentage fail), **D**uration (how long they take) |
+| **Prometheus** | Every 5 to 15 seconds it visits the service's `/metrics` address and stores the numbers with the time (the pull method) |
+| **Grafana** | Asks Prometheus and draws charts. Our dashboard is a JSON file in Git, not manual clicks |
+| **alert rule** | A Prometheus question; if its answer is "yes" for some time, the alert turns on (`firing`) |
+| **data drift** | Today's data differs from the data the model was trained on. Evidently measures this difference column by column |
 
-مسیر یک تغییر در این جلسه:
+The path of a change in this session:
 
 ```text
 git push  ->  Gitea  ->  runner (container mlops/ci-job)  ->  lint -> test -> build -> scan -> push (registry 5001)
-Pull Request که params.yaml را عوض می‌کند  ->  dvc repro  ->  کامنت metrics-diff روی PR
+Pull Request that changes params.yaml  ->  dvc repro  ->  metrics-diff comment on the PR
 API (container)  <-- /metrics --  Prometheus (9090)  -->  Grafana (3001)
 data-v1  +  data-v2  ->  Evidently  ->  reports/drift-v1-v2.html
 ```
 
-## نتیجه‌ی نهایی
+## End result
 
-- پوشه‌ی `.gitea/workflows/` با سه workflow: `ci.yaml`، `ml-ci.yaml` و `retrain.yaml`
-- <bdi dir="rtl">runner روشن و یک اجرای سبز CI روی `main` که image به نام `churn-api:ci-<sha>` را به registry فرستاد</bdi>
-- یک Pull Request با کامنت خودکار metrics-diff، و یک اجرای retrain که نسخه‌ی تازه‌ی مدل را `@challenger` کرد
-- پوشه‌ی `monitoring/` با Prometheus، Grafana و API؛ داشبورد «Churn API: RED metrics» که از فایل JSON بالا می‌آید
-- گزارش `reports/drift-v1-v2.html` از Evidently
-- یک alert نمونه (`ChurnApiDown`) که دیدید روشن می‌شود
-- همه‌ی این‌ها در پروژه، با tag نسخه‌ی `v0.11.0`
+- The `.gitea/workflows/` folder with three workflows: `ci.yaml`, `ml-ci.yaml` and `retrain.yaml`
+- A running runner and one green CI run on `main` that pushed an image named `churn-api:ci-<sha>` to the registry
+- A Pull Request with an automatic metrics-diff comment, and a retrain run that marked the new model version `@challenger`
+- The `monitoring/` folder with Prometheus, Grafana and the API; the dashboard "Churn API: RED metrics" that loads from a JSON file
+- The report `reports/drift-v1-v2.html` from Evidently
+- A sample alert (`ChurnApiDown`) that you saw turn on
+- All of this in your project, with the version tag `v0.11.0`
 
-## فایل‌های این پوشه
+## Files in this folder
 
-| فایل | مقصد در پروژه | کار |
+| File | Destination in project | Purpose |
 | --- | --- | --- |
-| فایل `.gitea/workflows/ci.yaml` | همان مسیر | pipeline پایه: lint، test، build، scan، push |
-| فایل `.gitea/workflows/ml-ci.yaml` | همان مسیر | آموزش دوباره روی هر PR و کامنت metrics-diff |
-| فایل `.gitea/workflows/retrain.yaml` | همان مسیر | retrain زمان‌بندی‌شده (یا با دکمه) و ثبت `@challenger` |
-| `monitoring/` | همان مسیر | compose و تنظیم Prometheus، تنظیم Grafana و فایل JSON داشبورد |
-| `scripts/pr_comment.py` | پوشه‌ی `scripts/` | نوشتن یا به‌روز کردن کامنت روی PR از طریق API گیتی |
-| `scripts/loadgen.py` | پوشه‌ی `scripts/` | تولید ترافیک ساختگی برای داشبورد |
-| `scripts/drift_report.py` | پوشه‌ی `scripts/` | گزارش drift با Evidently |
-| `tests/test_pr_comment.py`، `tests/test_drift_summary.py` | پوشه‌ی `tests/` | تست‌های این دو اسکریپت (بدون شبکه) |
-| `Makefile` | ریشه‌ی پروژه (جای Makefile جلسه‌ی ۱۲) | هدف‌های تازه‌ی `runner-up`، `mon-up`، `mon-down`، `mon-status`، `api-break`، `api-fix`، `load`، `drift` |
-| `preflight.sh` | اجرا از همین پوشه | بررسی آمادگی پیش از کلاس |
+| File `.gitea/workflows/ci.yaml` | Same path | Base pipeline: lint, test, build, scan, push |
+| File `.gitea/workflows/ml-ci.yaml` | Same path | Retrain on every PR and the metrics-diff comment |
+| File `.gitea/workflows/retrain.yaml` | Same path | Scheduled (or button-triggered) retrain and registering `@challenger` |
+| `monitoring/` | Same path | Compose and Prometheus config, Grafana config and the dashboard JSON file |
+| `scripts/pr_comment.py` | `scripts/` folder | Write or update a comment on a PR through the Gitea API |
+| `scripts/loadgen.py` | `scripts/` folder | Generate fake traffic for the dashboard |
+| `scripts/drift_report.py` | `scripts/` folder | Drift report with Evidently |
+| `tests/test_pr_comment.py`, `tests/test_drift_summary.py` | `tests/` folder | Tests for these two scripts (no network) |
+| `Makefile` | Project root (replaces the Session 12 Makefile) | New targets `runner-up`, `mon-up`, `mon-down`, `mon-status`, `api-break`, `api-fix`, `load`, `drift` |
+| `preflight.sh` | Run from this folder | Readiness check before class |
 
-توضیح خط‌به‌خط همه‌ی فایل‌ها به فارسی: [CODE.md](CODE.md) (در VS Code با Ctrl+Shift+V یا در GitHub باز کنید).
+Line-by-line explanation of all the files: [CODE.md](CODE.md) (open it in VS Code with Ctrl+Shift+V, or on GitHub).
 
 ---
 
-## گام ۱ — runner و pipeline پایه‌ی CI (۱۸ دقیقه)
+## Step 1 — The runner and the base CI pipeline (18 min)
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull
@@ -95,13 +93,13 @@ cd ~/work/churn-mlops && git switch main && git pull
 git describe --tags
 ```
 
-انتظار: `v0.10.0` (اگر تکلیف جلسه‌ی ۱۲ را merge کرده‌اید چیزی مثل `v0.10.0-2-g1a2b3c4` می‌بینید؛ مشکلی نیست)
+Expected: `v0.10.0` (if you merged the Session 12 homework you see something like `v0.10.0-2-g1a2b3c4`; that is fine)
 
 ```bash
 git switch -c feature/ci-monitoring
 ```
 
-### فایل‌های جلسه را کپی کنید
+### Copy the session files
 
 ```bash
 S=~/mlops-lab/s13
@@ -115,43 +113,63 @@ cp -r $S/.gitea $S/monitoring .
 cp $S/scripts/*.py scripts/ && cp $S/tests/*.py tests/ && cp $S/Makefile .
 ```
 
-یک بار همه را به چشم ببینید:
+Look at everything once:
 
 ```bash
 ls .gitea/workflows
 ```
 
-انتظار: `ci.yaml  ml-ci.yaml  retrain.yaml`
+Expected: `ci.yaml  ml-ci.yaml  retrain.yaml`
 
-فایل `ci.yaml` را در ویرایشگر باز کنید و بخوانید. دو نکته‌ی مهم: (۱) مرحله‌ی checkout با `git` ساده نوشته شده، نه `uses: actions/checkout`، چون `uses:` از اینترنت دانلود می‌کند و در کلاس کار نمی‌کند. (۲) مرحله‌ی `push image` فقط روی `main` اجرا می‌شود (`if: github.ref == 'refs/heads/main'`)؛ کدِ یک PR هنوز وارد registry نمی‌شود.
+Open `ci.yaml` in your editor and read it. Two important points: (1) the checkout step is written with plain `git`, not `uses: actions/checkout`, because `uses:` downloads from the internet and does not work in class. (2) The `push image` step runs only on `main` (`if: github.ref == 'refs/heads/main'`); the code of a PR does not enter the registry yet.
 
-### اول runner را روشن کنید
+### First start the runner
 
-<bdi dir="rtl">runner باید یک بار در Gitea ثبت‌نام کند. Gitea برای این کار یک **توکن ثبت‌نام** می‌دهد. توکن را بسازید و در فایل `.env` مخزن دوره بگذارید (آن فایل در Git نیست):</bdi>
+The runner must register with Gitea once. For this, Gitea gives a **registration token**. Create the token and put it in the `.env` file of the course repo (that file is not in Git):
 
 ```bash
 cd ~/mlops-lab/compose
 ```
 
+> **Important:** Run the commands in this section **in one terminal, one after another**. The `TOKEN` variable exists only in the terminal where it was created; in another terminal it is empty and the runner fails with `token is empty`.
+
 ```bash
 TOKEN=$(docker exec -u git gitea gitea actions generate-runner-token)
 ```
 
+Check the length of the token (do not show the token itself to anyone):
+
 ```bash
-grep -v '^RUNNER_TOKEN=' .env > .env.tmp && echo "RUNNER_TOKEN=$TOKEN" >> .env.tmp && mv .env.tmp .env
+echo "${#TOKEN}"
 ```
+
+Expected: `40`. If you see `0`, the previous command failed; read its message.
+
+This is **one command**, and the `mv` at the end runs as part of it (if the token is empty, nothing is written). Do not run `mv` separately:
+
+```bash
+[ -n "$TOKEN" ] && grep -v '^RUNNER_TOKEN=' .env > .env.tmp && echo "RUNNER_TOKEN=$TOKEN" >> .env.tmp && mv .env.tmp .env
+```
+
+```bash
+grep -c '^RUNNER_TOKEN=.' .env
+```
+
+Expected: `1` (the token line exists and is not empty).
 
 ```bash
 cd ~/work/churn-mlops && make runner-up
 ```
 
-انتظار: چند خط `Container gitea-runner ... Started` و در آخر `Started`. ثبت‌نام را در لاگ ببینید:
+The `runner-up` target is in this session's Makefile, which you copied above. If you see `No rule to make target 'runner-up'`, the files were not copied (see the troubleshooting table).
+
+Expected: a few lines `Container gitea-runner ... Started` (or `Recreated` if it was started earlier with an empty token) and `Started` at the end. See the registration in the log:
 
 ```bash
 docker logs --tail 4 gitea-runner
 ```
 
-انتظار (زمان‌ها فرق دارند):
+Expected (times differ):
 
 ```text
 level=info msg="Runner registered successfully."
@@ -160,32 +178,34 @@ level=info msg="Starting runner daemon"
 level=info msg="runner: laptop-runner, with version: v0.6.1, with labels: [ubuntu-latest], declare successfully"
 ```
 
-در Gitea (`http://localhost:3000`) از منوی کاربر **Site Administration**، بعد **Actions** و **Runners** بروید: `laptop-runner` با وضعیت `Idle` باید در فهرست باشد.
+If the runner was already registered once, the line `Runner registered successfully` does not appear and you see only `Starting runner daemon` and `declare successfully`; that is also correct.
 
-### دو secret برای CI
+In Gitea (`http://localhost:3000`), go to the user menu, **Site Administration**, then **Actions** and **Runners**: `laptop-runner` with the status `Idle` should be in the list.
 
-<bdi dir="rtl">CI فردا باید داده‌ی DVC را از SeaweedFS بگیرد. کلیدها را **داخل کد نمی‌گذاریم**؛ در Gitea به‌عنوان secret نگه می‌داریم. مقدارها همان‌هایی‌اند که در `.env` پروژه دارید:</bdi>
+### Two secrets for CI
+
+Tomorrow's CI must fetch the DVC data from SeaweedFS. We **do not put the keys in the code**; we keep them in Gitea as secrets. The values are the ones you already have in the project's `.env`:
 
 ```bash
 grep '^AWS_' .env
 ```
 
-در Gitea مخزن `churn-mlops` را باز کنید: **Settings**، **Actions**، **Secrets**، **Add Secret**. دو secret بسازید، با نام و مقدار دقیقاً این‌ها (مقدار از خروجی بالا):
+In Gitea open the `churn-mlops` repository: **Settings**, **Actions**, **Secrets**, **Add Secret**. Create two secrets, with exactly these names and values (take the values from the output above):
 
-| نام secret | مقدار |
+| Secret name | Value |
 | --- | --- |
-| `AWS_ACCESS_KEY_ID` | مقدار `AWS_ACCESS_KEY_ID` از `.env` |
-| `AWS_SECRET_ACCESS_KEY` | مقدار `AWS_SECRET_ACCESS_KEY` از `.env` |
+| `AWS_ACCESS_KEY_ID` | The value of `AWS_ACCESS_KEY_ID` from `.env` |
+| `AWS_SECRET_ACCESS_KEY` | The value of `AWS_SECRET_ACCESS_KEY` from `.env` |
 
-<bdi dir="rtl">secret بعد از ذخیره دیگر نمایش داده نمی‌شود و در لاگ job به‌صورت `***` می‌آید.</bdi>
+After you save a secret it is never shown again, and in the job log it appears as `***`.
 
-### اولین اجرای pipeline
+### The first pipeline run
 
 ```bash
 make lint && make test
 ```
 
-انتظار: `All checks passed!` و بعد `26 passed` (دو تست‌فایل تازه اضافه شده‌اند؛ تعداد دقیق ممکن است کمی فرق کند). اگر روی لپ‌تاپ سبز نیست، CI هم سبز نمی‌شود.
+Expected: `All checks passed!` and then `26 passed` (two new test files were added; the exact count may differ a little). If it is not green on your laptop, CI will not be green either.
 
 ```bash
 git add -A && git commit -m "ci: Gitea Actions pipeline, metrics-diff, retrain, monitoring"
@@ -195,23 +215,23 @@ git add -A && git commit -m "ci: Gitea Actions pipeline, metrics-diff, retrain, 
 git push -u origin feature/ci-monitoring
 ```
 
-در Gitea برای شاخه‌ی `feature/ci-monitoring` یک Pull Request بسازید (عنوان: `CI and monitoring`). کمی بعد در همان صفحه‌ی PR (یا تب **Actions** مخزن) دو اجرا می‌بینید: `ci` و `ml-ci` (چون خود فایل `ml-ci.yaml` تغییر کرده، آن هم شروع می‌شود). runner فقط یک job را در هر لحظه می‌گیرد؛ پس دومی منتظر می‌ماند. روی اجرای `ci` کلیک کنید و مرحله‌ها را ببینید:
+In Gitea, create a Pull Request for the branch `feature/ci-monitoring` (title: `CI and monitoring`). A little later, on the same PR page (or the **Actions** tab of the repository) you see two runs: `ci` and `ml-ci` (because the file `ml-ci.yaml` itself changed, it also starts). The runner takes only one job at a time, so the second one waits. Click the `ci` run and look at the steps:
 
 ```text
-checkout  ->  install dependencies  ->  lint  ->  test  ->  build image  ->  scan image (Trivy)  ->  (push image: روی PR رد می‌شود)
+checkout  ->  install dependencies  ->  lint  ->  test  ->  build image  ->  scan image (Trivy)  ->  (push image: skipped on a PR)
 ```
 
-زمان‌های ما (لپ‌تاپ Apple Silicon، اینترنت خانگی): نصب کتابخانه‌ها ۲۰ تا ۴۰ ثانیه، lint یک ثانیه، test حدود ۱۵ ثانیه، build حدود یک و نیم دقیقه، scan حدود ۲۰ ثانیه؛ در مجموع ۲ تا ۳ دقیقه برای اولین اجرا.
+Our timings (Apple Silicon laptop, home internet): installing libraries 20 to 40 seconds, lint 1 second, test about 15 seconds, build about 1.5 minutes, scan about 20 seconds; in total 2 to 3 minutes for the first run.
 
-> **درباره‌ی scan (Trivy):** Trivy مرحله‌ی scan را واقعاً جدی می‌گیرد. با پایگاه داده‌ی تازه و پین قدیمی `mlflow 3.16.0`، سه آسیب‌پذیری گزارش شد (`CVE-2026-116692`، `CVE-2026-116690` و `CVE-2026-53995`) که در نسخه‌های ۳٫۱۷ رفع شده‌اند. دوره پین را به `mlflow 3.17.2` بالا برد و این سه مورد با همین ارتقا از بین رفتند (روی lock file بررسی شد؛ اسکن image در CI باید سبز باشد). اگر scan شما قرمز شد، جدول لاگ را بخوانید، ستون‌های `Library` و `Fixed Version` را نگاه کنید و کتابخانه را ارتقا دهید (`uv lock --upgrade-package NAME`). فایل استثنای `.trivyignore` فقط آخرین راه است: برای آسیب‌پذیری‌ای که هنوز راه‌حل ندارد، با کامنت و تاریخ و با نظر مدرس. هرگز خود مرحله‌ی scan را از workflow پاک نکنید.
+> **About the scan (Trivy):** Trivy takes the scan step very seriously. With a fresh database and the old pin `mlflow 3.16.0`, it reported three vulnerabilities (`CVE-2026-116692`, `CVE-2026-116690` and `CVE-2026-53995`) that are fixed in the 3.17 versions. The course raised the pin to `mlflow 3.17.2` and these three disappeared with that upgrade (checked on the lock file; the image scan in CI should be green). If your scan turns red, read the log table, look at the `Library` and `Fixed Version` columns and upgrade the library (`uv lock --upgrade-package NAME`). The exception file `.trivyignore` is only the last resort: for a vulnerability that has no fix yet, with a comment and a date, and with the instructor's approval. Never delete the scan step itself from the workflow.
 
-وقتی `ci` سبز شد، PR را Merge کنید (Merge در Gitea). Merge یک اجرای تازه‌ی `ci` روی `main` شروع می‌کند، این بار با مرحله‌ی push. بعد از چند دقیقه، registry را ببینید:
+When `ci` turns green, Merge the PR (Merge in Gitea). The Merge starts a new `ci` run on `main`, this time with the push step. After a few minutes, look at the registry:
 
 ```bash
 curl -s http://localhost:5001/v2/churn-api/tags/list
 ```
 
-انتظار: چیزی مثل `{"name":"churn-api","tags":["0.7.0","ci-1a2b3c4"]}` (هفت حرف hash commit روی `main`).
+Expected: something like `{"name":"churn-api","tags":["0.7.0","ci-1a2b3c4"]}` (the first seven characters of the commit hash on `main`).
 
 ```bash
 git switch main && git pull
@@ -219,35 +239,35 @@ git switch main && git pull
 
 ---
 
-## گام ۲ — CI مخصوص ML: metrics-diff و retrain (۱۷ دقیقه)
+## Step 2 — ML-specific CI: metrics-diff and retrain (17 min)
 
-### یک PR که مدل را عوض می‌کند
+### A PR that changes the model
 
 ```bash
 git switch -c feature/tune-c
 ```
 
-مقدار `C` (قدرت regularization) را از `0.1` به `0.5` ببرید. این دستور فقط همان یک خط را عوض می‌کند:
+Change the value of `C` (regularization strength) to `0.5`. This command changes only the `C:` line, whatever value it has now:
 
 ```bash
-sed -i.bak 's/^  C: 0.1$/  C: 0.5/' params.yaml && rm params.yaml.bak
+sed -i.bak 's/^  C: .*$/  C: 0.5/' params.yaml && rm params.yaml.bak
 ```
 
 ```bash
 git diff params.yaml
 ```
 
-انتظار: یک خط `-  C: 0.1` و یک خط `+  C: 0.5`
+Expected: one line `-  C: ...` with your current value (for example `0.1` or `0.01`) and one line `+  C: 0.5`.
 
-نکته: لازم نیست خودتان `make train` بزنید. CI خودش مدل را دوباره می‌سازد. فقط تغییر پارامتر را commit کنید و بفرستید:
+Note: you do not need to run `make train` yourself. CI retrains the model on its own. Just commit the parameter change and push it:
 
 ```bash
 git commit -am "feat: try C=0.5" && git push -u origin feature/tune-c
 ```
 
-در Gitea یک Pull Request از `feature/tune-c` به `main` بسازید. دو اجرا شروع می‌شود (`ci` و `ml-ci`). اجرای `ml-ci` را باز کنید و مرحله‌ها را ببینید: `pull the data` داده را از SeaweedFS می‌گیرد، `retrain (dvc repro)` سه مرحله‌ی DVC را اجرا می‌کند (این بار run در یک دیتابیس موقت MLflow داخل job ثبت می‌شود، نه روی سرور اصلی)، و `compare the metrics with main` جدول را می‌سازد.
+In Gitea, create a Pull Request from `feature/tune-c` to `main`. Two runs start (`ci` and `ml-ci`). Open the `ml-ci` run and look at the steps: `pull the data` fetches the data from SeaweedFS, `retrain (dvc repro)` runs the three DVC stages (this time the run is recorded in a temporary MLflow database inside the job, not on the main server), and `compare the metrics with main` builds the table.
 
-بعد از حدود دو دقیقه، صفحه‌ی خود PR را تازه کنید. یک کامنت از کاربر `gitea-actions` می‌بینید:
+After about two minutes, refresh the PR page itself. You see a comment from the user `gitea-actions`:
 
 ```text
 ### Metrics change
@@ -258,35 +278,35 @@ git commit -am "feat: try C=0.5" && git push -u origin feature/tune-c
 | metrics.json | roc_auc  | 0.7493        | 0.7493      | 0.0      |
 ```
 
-(عددهای شما ممکن است در رقم‌های آخر فرق کنند.) ستون `origin/main` عدد شاخه‌ی اصلی و ستون `workspace` عدد همین PR است. تصمیم Merge حالا با عدد است: `f1` کمی بدتر شد، `roc_auc` تغییری نکرد.
+(Your numbers may differ in the last digits.) The `origin/main` column is the number from the main branch and the `workspace` column is the number from this PR. The Merge decision is now based on numbers: `f1` got slightly worse, `roc_auc` did not change.
 
-یک بار دیگر روی همین شاخه تغییر بدهید تا ببینید کامنت تکرار نمی‌شود، **به‌روز می‌شود**:
+Change the same branch once more to see that the comment is not repeated, it is **updated**:
 
 ```bash
-sed -i.bak 's/^  C: 0.5$/  C: 0.2/' params.yaml && rm params.yaml.bak && git commit -am "feat: try C=0.2" && git push
+sed -i.bak 's/^  C: .*$/  C: 0.2/' params.yaml && rm params.yaml.bak && git commit -am "feat: try C=0.2" && git push
 ```
 
-بعد از اجرای تازه‌ی `ml-ci`، همان کامنت (نه یک کامنت جدید) عدد `C=0.2` را نشان می‌دهد. این کار را اسکریپت `scripts/pr_comment.py` با یک نشانه‌ی پنهان `<!-- metrics-diff -->` در متن کامنت انجام می‌دهد.
+After the new `ml-ci` run, the same comment (not a new one) shows the `C=0.2` numbers. The script `scripts/pr_comment.py` does this with a hidden marker `<!-- metrics-diff -->` in the comment text.
 
-این PR را **Merge نکنید** و ببندید (Close)؛ فقط برای دیدن metrics-diff بود. بعد:
+Do **not Merge** this PR; close it (Close). It was only for seeing the metrics-diff. Then:
 
 ```bash
 git switch main
 ```
 
-### <bdi dir="rtl">retrain زمان‌بندی‌شده</bdi>
+### Scheduled retrain
 
-فایل `.gitea/workflows/retrain.yaml` را بخوانید. بخش `on:` دو راه شروع دارد: `schedule` با `cron: "0 3 * * 1"` (هر دوشنبه ساعت ۳ بامداد به وقت UTC سرور) و `workflow_dispatch` (دکمه). در کلاس منتظر دوشنبه نمی‌مانیم؛ با دکمه اجرا می‌کنیم. در Gitea مخزن را باز کنید: **Actions**، از فهرست سمت چپ **retrain**، دکمه‌ی **Run Workflow**، شاخه‌ی `main`، **Run Workflow**.
+Read the file `.gitea/workflows/retrain.yaml`. The `on:` section has two ways to start: `schedule` with `cron: "0 3 * * 1"` (every Monday at 3 AM, server UTC time) and `workflow_dispatch` (a button). In class we do not wait for Monday; we run it with the button. In Gitea open the repository: **Actions**, in the left list click **retrain**, the **Run Workflow** button, branch `main`, **Run Workflow**.
 
-نکته: Gitea اجرای دستی workflow را فقط وقتی می‌پذیرد که فایل روی شاخه‌ی پیش‌فرض (`main`) باشد. ما آن را در گام ۱ Merge کردیم.
+Note: Gitea accepts a manual run of a workflow only when the file is on the default branch (`main`). We merged it in Step 1.
 
-بعد از حدود یک دقیقه (کمتر از یک دقیقه وقتی کتابخانه‌ها از قبل دانلود شده‌اند) اجرا سبز می‌شود. نتیجه روی سرور اصلی MLflow است:
+After about one minute (less than a minute when the libraries are already downloaded) the run turns green. The result is on the main MLflow server:
 
 ```bash
 make models
 ```
 
-انتظار: یک **نسخه‌ی تازه** (مثلاً ۳) با alias `@challenger`، و `@champion` سر جای خودش:
+Expected: a **new version** (for example 3) with the alias `@challenger`, and `@champion` still in its place:
 
 ```text
 version run           C roc_auc     f1 gate    aliases
@@ -295,27 +315,27 @@ version run           C roc_auc     f1 gate    aliases
       3 73a1aa0d    0.1  0.7493  0.701 -       @challenger
 ```
 
-(شناسه‌ها و عددهای شما فرق می‌کنند.) دو نکته. اول، داده و پارامتر همان است، پس retrain همان metricها را می‌دهد: این یعنی پایپ‌لاین **بازتولیدپذیر** است (جلسه‌ی ۵). دوم، workflow عمداً `make promote` را اجرا نمی‌کند: ماشین مدل را آماده می‌کند، ولی تصمیم ارتقا به `@champion` با دروازه‌ی جلسه‌ی ۷ و یک آدم است.
+(Your IDs and numbers differ.) Two points. First, the data and parameters are the same, so the retrain gives the same metrics: this means the pipeline is **reproducible** (Session 5). Second, the workflow deliberately does not run `make promote`: the machine prepares the model, but the decision to promote to `@champion` belongs to the Session 7 gate and a human.
 
 ---
 
-## گام ۳ — مانیتورینگ با Prometheus و Grafana (۲۰ دقیقه)
+## Step 3 — Monitoring with Prometheus and Grafana (20 min)
 
-<bdi dir="rtl">API ما از جلسه‌ی ۸ یک آدرس `/metrics` دارد (کتابخانه‌ی `prometheus-fastapi-instrumentator` و دو متریک خودمان). تا حالا کسی آن را نمی‌خواند. حالا Prometheus می‌خواند.</bdi>
+Since Session 8 our API has a `/metrics` address (the library `prometheus-fastapi-instrumentator` and two metrics of our own). Until now nobody has read it. Now Prometheus reads it.
 
-نیازی به تغییر کد API نیست. اول نگاه کنید داخل `/metrics` چیست. API مانیتورینگ را روشن می‌کنیم (کنار Prometheus و Grafana):
+You do not need to change the API code. First look at what is inside `/metrics`. We start the monitoring API (next to Prometheus and Grafana):
 
 ```bash
 make mon-up
 ```
 
-انتظار: چند خط `Container ... Started` برای `churn-api-mon`، `prometheus` و `grafana`. اگر دفعه‌ی اول Prometheus و Grafana را از اینترنت می‌گیرد، چند دقیقه طول می‌کشد (حدود ۱٫۸ گیگابایت؛ مدرس معمولاً از قبل لود کرده است).
+Expected: a few lines `Container ... Started` for `churn-api-mon`, `prometheus` and `grafana`. If Prometheus and Grafana are downloaded from the internet the first time, it takes a few minutes (about 1.8 GB; the instructor has usually loaded them beforehand).
 
 ```bash
 make mon-status
 ```
 
-انتظار (بعد از حدود ۱۲ ثانیه):
+Expected (after about 12 seconds):
 
 ```text
 NAME                              IMAGE                     ...   STATUS                    PORTS
@@ -326,114 +346,126 @@ churn-api up
 prometheus up
 ```
 
-دو خط آخر یعنی Prometheus دو هدف (target) دارد و هر دو `up` هستند.
+The last two lines mean Prometheus has two targets and both are `up`.
 
 ```bash
 curl -s http://localhost:8003/ready
 ```
 
-انتظار: `{"status":"ready","model_version":"2"}` (نسخه‌ی `@champion` شما).
+Expected: `{"status":"ready","model_version":"2"}` (the version of your `@champion`).
 
-نگاهی به متریک‌های خام (فقط خطی که درباره‌ی `/predict` است):
+A look at the raw metrics (only the line about `/predict`):
 
 ```bash
 curl -s http://localhost:8003/metrics | grep '^http_requests_total'
 ```
 
-انتظار: چند سطر مثل `http_requests_total{handler="/health",method="GET",status="2xx"} 1.0`. هر درخواست یکی به این **شمارنده (counter)** اضافه می‌کند. شمارنده فقط بالا می‌رود؛ Prometheus با `rate()` سرعت بالا رفتن را حساب می‌کند.
+Expected: a few rows like `http_requests_total{handler="/health",method="GET",status="2xx"} 1.0`. Every request adds one to this **counter**. A counter only goes up; Prometheus uses `rate()` to calculate how fast it goes up.
 
-### ترافیک بسازید
+### Create traffic
 
-داشبورد بدون ترافیک خالی است. ترمینال دوم را باز کنید و ۱۰ درصد درخواست غلط (که جواب `422` می‌گیرد) به‌همراه درخواست‌های درست بفرستید:
+Without traffic the dashboard is empty. Open a second terminal and send 10 percent bad requests (which get `422`) together with good requests:
 
 ```bash
 cd ~/work/churn-mlops && make load RPS=5 DURATION=120 BAD=0.1
 ```
 
-انتظار در پایان (۱۲۰ ثانیه بعد): یک خط status codes با حدود ۶۰۰ درخواست که بیشترشان ۲۰۰ هستند
+Expected at the end (after 120 seconds): a status codes line with about 600 requests, most of them 200
 
-در ترمینال اول ادامه دهید. Prometheus را باز کنید: `http://localhost:9090`. در کادر Expression بنویسید و **Execute** بزنید:
+Continue in the first terminal. Open Prometheus: `http://localhost:9090`. In the Expression box type this and click **Execute**:
 
 ```text
 sum(rate(http_requests_total{handler!="/metrics"}[1m]))
 ```
 
-انتظار: یک عدد حدود `5` (درخواست در ثانیه). تب **Graph** نمودارش را می‌کشد.
+Expected: a number around `5` (requests per second). The **Graph** tab draws its chart.
 
-### داشبورد Grafana
+### The Grafana dashboard
 
-<bdi dir="rtl">Grafana را باز کنید: `http://localhost:3001`. نام کاربری `admin` و رمز `mlops-lab` (فقط برای آزمایشگاه). از منوی چپ **Dashboards** و بعد **Churn API: RED metrics**. این داشبورد را شما با دست نساختید: فایل `monitoring/grafana/dashboards/churn-api.json` را Grafana هنگام شروع خوانده است (فایل‌های `provisioning/` به Grafana می‌گویند کدام data source و کدام پوشه).</bdi>
+Open Grafana: `http://localhost:3001`. The user name is `admin` and the password is `mlops-lab` (for the lab only). From the left menu choose **Dashboards** and then **Churn API: RED metrics**. You did not build this dashboard by hand: Grafana read the file `monitoring/grafana/dashboards/churn-api.json` when it started (the files in `provisioning/` tell Grafana which data source and which folder to use).
 
-چهار عدد بالا را بخوانید:
+Read the four numbers at the top:
 
-| پنل | معنی |
+| Panel | Meaning |
 | --- | --- |
-| Requests per second (R) | حدود `5` req/s در حالت عادی |
-| 5xx error ratio (E) | `0%`: هیچ خطای سمت سرور نداریم |
-| Latency p95 (D) | چند میلی‌ثانیه (در لپ‌تاپ ما حدود ۱۴ms): ۹۵٪ درخواست‌ها از این سریع‌ترند |
+| Requests per second (R) | About `5` req/s in the normal state |
+| 5xx error ratio (E) | `0%`: we have no server-side errors |
+| Latency p95 (D) | A few milliseconds (about 14 ms on our laptop): 95% of requests are faster than this |
 | API up | `1` |
 
-نمودار «Errors: share of 4xx and 5xx» خط ۴xx را حدود `10%` نشان می‌دهد (همان درخواست‌های غلط ما). این خطا **تقصیر فراخوان** است، نه سرویس. فرق ۴xx و ۵xx را همیشه جدا نگه دارید: برای alert معمولاً ۵xx مهم است.
+The chart "Errors: share of 4xx and 5xx" shows the 4xx line at about `10%` (these are our bad requests). This error is the **caller's fault**, not the service's. Always keep 4xx and 5xx separate: for alerts, 5xx is usually the one that matters.
 
-### خراب کردن سرویس و دیدن خطا روی داشبورد
+### Break the service and see the error on the dashboard
 
 ```bash
 make api-break
 ```
 
-این دستور API را با مدلی که وجود ندارد (`models:/churn/99`) دوباره بالا می‌آورد. سرویس زنده است ولی مدل ندارد:
+This command restarts the API with a model that does not exist (`models:/churn/99`). The service is alive but has no model:
 
 ```bash
 curl -s -i http://localhost:8003/ready | head -1
 ```
 
-انتظار: `HTTP/1.1 503 Service Unavailable`
+Expected: `HTTP/1.1 503 Service Unavailable`
 
 ```bash
 make load RPS=5 DURATION=40
 ```
 
-انتظار: `status codes: {503: 200}` (همه‌ی درخواست‌های درست ۵۰۳ گرفتند؛ ممکن است یک یا دو `0` هم ببینید، یعنی لحظه‌ای که API هنوز بالا نیامده بود). در داشبورد، عدد **5xx error ratio** تا `100%` بالا می‌رود و قرمز می‌شود. این همان چیزی است که در محیط واقعی مدیر شما را بیدار می‌کند.
+Expected: `status codes: {503: 200}` (all the good requests got 503; you may also see one or two `0`, meaning the moment when the API had not come up yet). On the dashboard, the **5xx error ratio** goes up to `100%` and turns red. This is what wakes up your manager in a real environment.
 
 ```bash
 make api-fix
 ```
 
-بعد از چند ثانیه سرویس برگشته است (`curl http://localhost:8003/ready` دوباره `ready`). ترافیک سالم دوباره بفرستید تا نمودار برگردد: `make load DURATION=30`.
+After a few seconds the service is back (`curl http://localhost:8003/ready` shows `ready` again). Send healthy traffic again so the chart recovers: `make load DURATION=30`.
 
-> **حافظه:** اندازه‌گیری ما با `docker stats` بعد از چند دقیقه کار: Prometheus حدود ۵۵ تا ۱۳۰ مگابایت، Grafana حدود ۱۸۰ تا ۵۲۰ مگابایت، API حدود ۱۳۵ تا ۱۸۰ مگابایت، runner حدود ۲۰ مگابایت. جمع تقریباً ۰٫۴ تا ۰٫۸ گیگابایت (بدون job‌های CI که هر کدام موقتاً ۱۰۰ تا ۵۰۰ مگابایت می‌گیرند).
+> **Memory:** our measurement with `docker stats` after a few minutes of work: Prometheus about 55 to 130 MB, Grafana about 180 to 520 MB, the API about 135 to 180 MB, the runner about 20 MB. In total about 0.4 to 0.8 GB (without the CI jobs, each of which temporarily takes 100 to 500 MB).
 
 ---
 
-## گام ۴ — گزارش drift با Evidently (۱۰ دقیقه)
+## Step 4 — A drift report with Evidently (10 min)
 
-مدل با داده‌ی نسخه‌ی ۱ آموزش دید. داده‌ی نسخه‌ی ۲ (جلسه‌ی ۴) مشتری‌های جدیدتر، گران‌تر و کم‌وفاتر دارد. سؤال: «آیا داده‌ی تازه آن‌قدر فرق دارد که مدل را نباید باور کنیم؟» Evidently ستون‌به‌ستون مقایسه می‌کند.
+The model was trained on data-v1. The data-v2 dataset (Session 4) has newer customers who are more expensive and less loyal. The question: "Is the new data so different that we should not trust the model?" Evidently compares column by column.
 
-ابتدا یک شاخه‌ی تازه بسازید (تغییر مستقیم روی `main` نکنید):
+First create a new branch (do not change `main` directly):
 
 ```bash
 git switch -c feature/drift
 ```
 
-کتابخانه جزو کتابخانه‌های **اصلی** پروژه نیست (حدود ۲۳۰ مگابایت در `.venv` اضافه می‌کند و در image سرویس نباید باشد)؛ پس در یک گروه جدا به نام `drift` نصب می‌شود:
+The library is not one of the project's **main** libraries (it adds about 230 MB to `.venv` and must not be in the service image); so it is installed in a separate group named `drift`:
 
 ```bash
 uv add --group drift "evidently==0.7.23"
 ```
 
-انتظار: چند ده خط `+ نام==نسخه` و در آخر `Installed ... packages`. دو فایل `pyproject.toml` و `uv.lock` عوض شده‌اند (اولی ۳ خط، دومی حدود هزار خط).
+Expected: a few dozen lines `+ name==version` and at the end `Installed ... packages`. Two files, `pyproject.toml` and `uv.lock`, changed (the first by 3 lines, the second by about a thousand lines).
 
-گزارش HTML حدود ۴ مگابایت است و جایش در Git نیست:
+Evidently version `0.7.23` (the latest) does not work with pandas version `3.1`. If the project's pandas was installed recently, it is probably `3.1`. Keep pandas at version `3.0` (if you already have `3.0`, this command changes nothing):
+
+```bash
+uv add "pandas>=3.0.5,<3.1"
+```
+
+The HTML report is about 4 MB and does not belong in Git:
 
 ```bash
 echo "reports/" >> .gitignore
+```
+
+The script reads the data from SeaweedFS with `dvc get` and needs the S3 keys. `uv run` does not read the `.env` file by itself; so load the keys in this terminal:
+
+```bash
+set -a; . ./.env; set +a
 ```
 
 ```bash
 make drift
 ```
 
-انتظار (بار اول چند ثانیه بیشتر طول می‌کشد؛ ما ۹ ثانیه دیدیم):
+Expected (the first time takes a few seconds longer; we saw 9 seconds):
 
 ```text
 reference data-v1: 5000 rows   current data-v2: 8000 rows
@@ -449,57 +481,57 @@ churn              Jensen-Shannon distance           0.1163  YES
 report: reports/drift-v1-v2.html  (open it in a browser)
 ```
 
-اسکریپت داده‌ی هر دو tag را با `dvc get` از SeaweedFS می‌گیرد (پس MLflow لازم نیست ولی SeaweedFS باید روشن باشد). گزارش را باز کنید:
+The script gets the data of both tags with `dvc get` from SeaweedFS (so MLflow is not needed, but SeaweedFS must be running). Open the report:
 
 ```bash
 open reports/drift-v1-v2.html
 ```
 
-(در Linux و WSL: `xdg-open reports/drift-v1-v2.html` یا فایل را در مرورگر ویندوز با Explorer باز کنید.)
+(On Linux and WSL: `xdg-open reports/drift-v1-v2.html`, or open the file in the Windows browser with Explorer.)
 
-در گزارش، بالای صفحه «Drift is detected for 42.86% of columns (3 out of 7)» را می‌بینید و برای هر ستون دو نمودار توزیع (مرجع و فعلی). چیزهایی که باید بتوانید توضیح دهید:
+In the report you see "Drift is detected for 42.86% of columns (3 out of 7)" at the top and, for each column, two distribution charts (reference and current). Things you should be able to explain:
 
-- <bdi dir="rtl">`tenure_months` و `monthly_charges` **drift** دارند: مشتری‌های نسخه‌ی ۲ کم‌سابقه‌تر و گران‌ترند. این همان تغییری است که با `--drift` در جلسه‌ی ۱ ساختیم.</bdi>
-- ستون `churn` (برچسب) هم کمی فرق کرده: نرخ ریزش بالا رفته.
-- ستون‌های دسته‌ای (`contract`، `payment_method`...) تقریباً ثابت‌اند.
-- ۳ ستون از ۷ تا drift دارند و این کمتر از **۵۰٪** است؛ پس Evidently برای کل داده نتیجه‌ی «dataset drift» را **نه** می‌گوید. آستانه‌ی ۵۰٪ پیش‌فرض است؛ در عمل خودتان آن را برای پروژه تعیین می‌کنید.
-- <bdi dir="rtl">drift یعنی «داده فرق کرده»، نه «مدل بد شده». برای بد شدن مدل باید برچسب واقعی برسد (ماه‌ها بعد). drift هشدار زودهنگام است.</bdi>
+- `tenure_months` and `monthly_charges` have **drift**: the customers in version 2 have less history and pay more. This is the same change we made with `--drift` in Session 1.
+- The `churn` column (the label) also changed a little: the churn rate went up.
+- The categorical columns (`contract`, `payment_method`...) are almost unchanged.
+- 3 columns out of 7 have drift, and this is less than **50%**; so Evidently does **not** report "dataset drift" for the whole dataset. The 50% threshold is the default; in practice you set it yourself for your project.
+- Drift means "the data changed", not "the model got worse". To know the model got worse you need the real labels to arrive (months later). Drift is an early warning.
 
 ---
 
-## گام ۵ — یک alert، commit و tag (۱۰ دقیقه)
+## Step 5 — One alert, commit and tag (10 min)
 
-فایل `monitoring/prometheus/alerts.yml` یک rule نمونه دارد: `ChurnApiDown` اگر Prometheus ۱۵ ثانیه نتواند API را بخواند، روشن می‌شود. ببینید آیا Prometheus آن را خوانده:
+The file `monitoring/prometheus/alerts.yml` has a sample rule: `ChurnApiDown` turns on if Prometheus cannot read the API for 15 seconds. Check that Prometheus has read it:
 
 ```bash
 curl -s http://localhost:9090/api/v1/rules | grep -o '"name":"ChurnApiDown"'
 ```
 
-انتظار: `"name":"ChurnApiDown"`
+Expected: `"name":"ChurnApiDown"`
 
-صفحه‌ی `http://localhost:9090/alerts` را باز کنید: ChurnApiDown با رنگ سبز (`Inactive`). حالا API را قطع کنید:
+Open the page `http://localhost:9090/alerts`: ChurnApiDown is green (`Inactive`). Now stop the API:
 
 ```bash
 docker stop mlops-monitoring-churn-api-mon-1
 ```
 
-صفحه‌ی alerts را هر چند ثانیه تازه کنید. ما این‌ها را دیدیم: بعد از حدود ۱۲ ثانیه `Pending` (زرد)، بعد از حدود ۲۴ ثانیه `Firing` (قرمز). تأخیر به خاطر `for: 15s` در rule و `scrape_interval: 5s` است: Prometheus می‌خواهد مطمئن شود خرابی گذراست یا نه. در محیط واقعی Alertmanager در این لحظه ایمیل یا پیام می‌فرستد؛ ما فقط وضعیت را می‌بینیم.
+Refresh the alerts page every few seconds. We saw this: after about 12 seconds `Pending` (yellow), after about 24 seconds `Firing` (red). The delay comes from `for: 15s` in the rule and `scrape_interval: 5s`: Prometheus wants to be sure whether the failure is temporary. In a real environment, Alertmanager sends an email or a message at this moment; we only look at the status.
 
 ```bash
 docker start mlops-monitoring-churn-api-mon-1
 ```
 
-بعد از ۱۵ ثانیه alert دوباره سبز است. نوشتن یک rule دوم (نرخ خطا) **تکلیف** است.
+After 15 seconds the alert is green again. Writing a second rule (error rate) is the **homework**.
 
-### <bdi dir="rtl">commit و tag</bdi>
+### Commit and tag
 
-وضعیت Git:
+Git status:
 
 ```bash
 git status --short
 ```
 
-انتظار: `M .gitignore`، `M pyproject.toml`، `M uv.lock`. (فایل‌های `.gitea`، `monitoring` و غیره در گام ۱ commit شده‌اند.) اگر چیز دیگری ماند، اول ببینید چیست.
+Expected: `M .gitignore`, `M pyproject.toml`, `M uv.lock`. (The files `.gitea`, `monitoring` and so on were committed in Step 1.) If anything else is left, first look at what it is.
 
 ```bash
 git add -A && git commit -m "feat: drift report with Evidently (dependency group drift)"
@@ -509,7 +541,7 @@ git add -A && git commit -m "feat: drift report with Evidently (dependency group
 git push -u origin feature/drift
 ```
 
-یک Pull Request بسازید. کامنت `ml-ci` ظاهر نمی‌شود (فایل‌های ML عوض نشده‌اند) ولی `ci` اجرا می‌شود؛ سبز شدن را ببینید، Merge کنید، بعد:
+Create a Pull Request. The `ml-ci` comment does not appear (the ML files did not change), but `ci` runs; wait for it to turn green, Merge, then:
 
 ```bash
 git switch main && git pull
@@ -525,82 +557,87 @@ git push origin v0.11.0
 
 ---
 
-## بررسی پایان کار
+## Check that you are done
 
-<bdi dir="rtl">Prometheus و Grafana روشن باشند (`make mon-up`)، و ترافیک و یک خطا را قبلاً دیده باشند (گام ۳). بعد:</bdi>
+Prometheus and Grafana must be running (`make mon-up`), and you must have already seen traffic and an error (Step 3). Then:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s13
 ```
 
-این بررسی از API گیتی می‌خواند و **نام کاربری و رمز Gitea** شما را در ترمینال می‌پرسد (رمز نمایش داده و ذخیره نمی‌شود). انتظار: همه‌ی خط‌ها `[PASS]` باشند (۱۶ بررسی). اگر خطی `[FAIL]` شد، متن زیر آن می‌گوید چه چیزی کم است؛ جدول عیب‌یابی را ببینید. خروجی را همراه با تکلیف برای مدرس بفرستید.
+This check reads from the Gitea API and asks for your **Gitea user name and password** in the terminal (the password is not shown or saved). Expected: all lines are `[PASS]` (16 checks). If a line is `[FAIL]`, the text under it tells you what is missing; see the troubleshooting table. Send the output to the instructor together with the homework.
 
-## معیار پایان کار
+## Definition of Done
 
-- [ ] شاخه‌ی `feature/ci-monitoring` ساخته شد و با Pull Request وارد `main` شد
-- [ ] runner در Gitea با وضعیت `Idle` است و می‌دانید چرا job داخل یک container تازه اجرا می‌شود
-- [ ] اجرای `ci` روی `main` سبز است و `curl http://localhost:5001/v2/churn-api/tags/list` یک tag به نام `ci-...` دارد
-- [ ] می‌توانید بگویید چرا `uses: actions/checkout` را در workflow‌ها نگذاشتیم
-- [ ] روی یک PR که `params.yaml` را عوض کرد، کامنت metrics-diff را دیدید و فهمیدید push دوم کامنت را به‌روز می‌کند
-- [ ] workflow `retrain` را با دکمه اجرا کردید و `make models` یک `@challenger` تازه نشان داد
-- [ ] می‌دانید چرا retrain خودش `@champion` را عوض نمی‌کند
-- [ ] `make mon-status` هر دو target را `up` نشان داد و داشبورد «Churn API: RED metrics» را در Grafana دیدید
-- [ ] با `make api-break` خطای ۵xx را روی داشبورد دیدید و با `make api-fix` برگرداندید
-- [ ] فرق ۴xx و ۵xx و معنی R و E و D را می‌توانید با یک جمله بگویید
-- [ ] `ChurnApiDown` را با قطع API به `Firing` رساندید
-- [ ] `reports/drift-v1-v2.html` ساخته شد و می‌توانید بگویید کدام ستون‌ها drift دارند و چرا «dataset drift» نشد
-- [ ] `~/mlops-lab/scripts/verify.sh s13` همه‌ی بررسی‌ها را `PASS` داد
-- [ ] tag `v0.11.0` روی `main` است و push شده
+- [ ] The branch `feature/ci-monitoring` was created and entered `main` through a Pull Request
+- [ ] The runner is `Idle` in Gitea and you know why a job runs in a fresh container
+- [ ] The `ci` run on `main` is green and `curl http://localhost:5001/v2/churn-api/tags/list` shows a tag named `ci-...`
+- [ ] You can say why we did not use `uses: actions/checkout` in the workflows
+- [ ] On a PR that changed `params.yaml`, you saw the metrics-diff comment and understood that the second push updates the comment
+- [ ] You ran the `retrain` workflow with the button and `make models` showed a new `@challenger`
+- [ ] You know why retrain does not change `@champion` by itself
+- [ ] `make mon-status` showed both targets `up` and you saw the dashboard "Churn API: RED metrics" in Grafana
+- [ ] With `make api-break` you saw the 5xx error on the dashboard and fixed it with `make api-fix`
+- [ ] You can say in one sentence the difference between 4xx and 5xx and the meaning of R, E and D
+- [ ] You brought `ChurnApiDown` to `Firing` by stopping the API
+- [ ] `reports/drift-v1-v2.html` was created and you can say which columns have drift and why "dataset drift" was not reported
+- [ ] `~/mlops-lab/scripts/verify.sh s13` gave `PASS` for all checks
+- [ ] The tag `v0.11.0` is on `main` and pushed
 
-## عیب‌یابی
+## Troubleshooting
 
-اصل کلی: برای CI **اول لاگ همان مرحله** در Gitea (Actions، اجرا، مرحله‌ی قرمز). برای مانیتورینگ: `make mon-status` و `docker logs NAME`.
+General rule: for CI, **first read the log of that step** in Gitea (Actions, the run, the red step). For monitoring: `make mon-status` and `docker logs NAME`.
 
-| نشانه | علت | راه‌حل |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| اجرا در Gitea همیشه `Waiting` یا `Queued` می‌ماند | runner روشن نیست یا ثبت‌نام نشده | `docker ps --filter name=gitea-runner`. نبود: `make runner-up`. لاگ: `docker logs --tail 20 gitea-runner`. در Gitea (Site Administration، Actions، Runners) باید `Idle` باشد |
-| لاگ runner: `Cannot ping the Gitea instance server` یا `Failed to register` | توکن خالی یا قدیمی است | دوباره توکن بسازید (گام ۱) و `make runner-up`؛ اگر لازم شد یک بار `docker compose --profile ci up -d --force-recreate gitea-runner` در `~/mlops-lab/compose` |
-| job بلافاصله خطای `failed to create container` یا `Duplicate mount point: /var/run/docker.sock` | `config.yaml` قدیمی runner دارد خودش socket را دوباره سوار می‌کند | `git -C ~/mlops-lab pull` (فایل اصلاح شده است)، بعد `docker compose --profile ci up -d --force-recreate gitea-runner` |
-| job: `Error response from daemon: No such image: mlops/ci-job:1.0` یا `pull access denied` | image job روی لپ‌تاپ نیست و در اینترنت هم نیست | `docker image ls mlops/ci-job`. از بسته‌ی آفلاین نصب کنید (`install-from-bundle.sh`) یا از مدرس بپرسید |
-| مرحله‌ی checkout: `Unable to clone http://localhost:3000/actions/checkout ... connection refused` | در workflow `uses: actions/checkout@v4` نوشته‌اید | آن را پاک کنید و چهار خط `git init`، `remote add`، `fetch`، `checkout` از `ci.yaml` را بگذارید. `uses:` از اینترنت (یا از یک مخزن `actions/checkout` داخل Gitea که نداریم) دانلود می‌کند |
-| checkout: `fatal: unable to access 'http://localhost:3000/...'` | آدرس مخزن را با `localhost` نوشته‌اید. داخل container job، `localhost` خود job است | آدرس داخلی `http://gitea:3000` را بگذارید (مثل `ci.yaml`) |
-| مرحله‌ی `install dependencies`: `Failed to fetch` یا `error sending request for url (https://pypi.org/...)` | job به PyPI نمی‌رسد | اینترنت یا mirror مدرس. با mirror: `UV_DEFAULT_INDEX` را در بخش `env:` workflow بگذارید |
-| مرحله‌ی `lint` قرمز: `Would reformat` یا `E501` | کدی که push کردید روی لپ‌تاپ هم lint را رد می‌کند | روی لپ‌تاپ `make lint`، بعد `uv run ruff format .` و دوباره commit |
-| مرحله‌ی `test` قرمز ولی روی لپ‌تاپ سبز است | فایلی که تست لازم دارد در Git نیست (مثلاً `.gitignore` شده) | `git status --ignored` و `git ls-files`؛ CI فقط چیزی را می‌بیند که commit شده |
-| مرحله‌ی `build image`: `failed to resolve source metadata for docker.io/docker/dockerfile:1` | خط اول `Dockerfile` (`# syntax=docker/dockerfile:1`) هر بار از Docker Hub پرسش می‌کند؛ بدون اینترنت یا با اینترنت قطع‌ووصل، build می‌شکند | خط اول Dockerfile را پاک کنید (ما از ویژگی خاص آن استفاده نمی‌کنیم) و commit کنید |
-| مرحله‌ی `build image`: `Cannot connect to the Docker daemon` | socket به job نرسیده | `docker compose --profile ci up -d --force-recreate gitea-runner`. در Docker Desktop باید `/var/run/docker.sock` وجود داشته باشد |
-| مرحله‌ی `scan image` قرمز با جدول `CRITICAL` یا `HIGH` | Trivy آسیب‌پذیری‌ای با راه‌حل پیدا کرده و کتابخانه‌ی قدیمی مانده است | جدول را بخوانید: ستون‌های `Library` و `Fixed Version` را ببینید و کتابخانه را ارتقا دهید: `uv lock --upgrade-package NAME` و سپس commit. مرحله‌ی scan را حذف نکنید |
-| مرحله‌ی `push image`: `connection refused` به `localhost:5001` | registry محلی خاموش است | `docker ps --filter name=kind-registry`؛ خاموش: `docker start kind-registry` (یا `make k8s-up`) |
-| `push image` اصلاً اجرا نشد | روی PR نیست؛ فقط روی `main` اجرا می‌شود (`if:`) | طبیعی است. بعد از Merge اجرای روی `main` را ببینید |
-| `ml-ci`: `dvc pull` خطای `Unable to locate credentials` یا `403` | secret‌ها نیستند یا نامشان غلط است | در Settings، Actions، Secrets دقیقاً `AWS_ACCESS_KEY_ID` و `AWS_SECRET_ACCESS_KEY`. بعد workflow را دوباره اجرا کنید (re-run) |
-| `ml-ci`: `dvc pull` به `localhost:8333` وصل نمی‌شود | مرحله‌ی `point DVC at the S3 server` پاک شده | آدرس داخل شبکه‌ی Docker `http://seaweedfs:8333` است، نه `localhost` |
-| `ml-ci`: `unknown Git revision origin/main` | `fetch` شاخه‌ی `main` نشده | همان خط `git fetch ... origin main:refs/remotes/origin/main` را برگردانید |
-| `ml-ci` سبز است ولی کامنتی روی PR نیست | کامنت‌گذاری شکست خورده، یا PR از fork است | لاگ مرحله‌ی `comment on the pull request`: `HTTP Error 403` یعنی توکن اجازه ندارد (در این آزمایشگاه PR از همین مخزن است و باید کار کند) |
-| `ml-ci` اصلاً اجرا نشد | تغییرات PR با `paths:` نمی‌خواند (مثلاً فقط README عوض شده) | طبیعی است. `params.yaml` یا یک فایل `src/` را عوض کنید |
-| retrain: دکمه‌ی `Run Workflow` را نمی‌بینید | فایل روی شاخه‌ی پیش‌فرض مخزن نیست (PR گام ۱ هنوز Merge نشده)، یا شاخه‌ی پیش‌فرض مخزن `main` نیست | PR گام ۱ را Merge کنید. در Gitea: Settings، Branches، Default Branch باید `main` باشد |
-| retrain: `MLflow server not reachable at http://mlflow:5000` | MLflow خاموش است | `cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow` و دوباره اجرا |
-| `make mon-up`: `network mlops-lab declared as external, but could not be found` | شبکه‌ی آزمایشگاه نیست (سرویس‌های compose هرگز بالا نیامده‌اند) | `cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow` |
-| `make mon-up`: `port is already allocated` برای ۹۰۹۰ یا ۳۰۰۱ یا ۸۰۰۳ | برنامه‌ی دیگری آن پورت را دارد (preflight هشدار می‌دهد) | `docker ps --filter publish=9090`. موقتاً پورت را عوض کنید: `PROMETHEUS_PORT=9091 make mon-up` (و `GRAFANA_PORT`، `API_PORT`) |
-| Prometheus: target `churn-api` برابر `down` است | API بالا نیامده یا مدل را بار نکرده و دوباره راه‌اندازی می‌شود | `docker logs mlops-monitoring-churn-api-mon-1`. اگر `MLflow` را نمی‌یابد: `docker compose up -d mlflow` در `~/mlops-lab/compose` |
-| `curl http://localhost:8003/ready` برابر `503` | `@champion` نیست یا MLflow خاموش بود | `make models` و اگر لازم است `make promote`، بعد `make api-fix` |
-| داشبورد Grafana خالی است یا `No data` | ترافیک نیست، یا بازه‌ی زمانی بزرگ است | `make load DURATION=60`؛ بالا سمت راست بازه را `Last 5 minutes` کنید. زیر هر پنل سرخ‌پوش `Query error` یعنی data source؛ `http://localhost:9090/targets` را ببینید |
-| Grafana: `Datasource prometheus-lab was not found` | پوشه‌ی `monitoring/grafana/provisioning` نیست یا نادرست mount شده | دستور `docker compose -f monitoring/docker-compose.yml up -d --force-recreate grafana` را در پوشه‌ی پروژه بزنید و فایل `datasources/prometheus.yml` را ببینید |
-| بعد از تغییر `alerts.yml` چیزی عوض نشد | Prometheus فایل را فقط موقع شروع یا reload می‌خواند | `curl -X POST http://localhost:9090/-/reload` و بعد `http://localhost:9090/rules` |
-| `make load`: `No such file ... scripts/loadgen.py` | فایل‌های جلسه کپی نشده‌اند | `cp $S/scripts/*.py scripts/` (و `S=~/mlops-lab/s13`) |
-| `make drift`: `Failed to spawn: dvc` یا `No module named 'evidently'` | گروه `drift` نصب نیست | `uv add --group drift "evidently==0.7.23"`؛ اجرا حتماً با `make drift` (یا `uv run --group drift ...`) |
-| `make drift`: `dvc get` خطای `No storage files available` یا `Unable to locate credentials` | داده‌ی یکی از tagها در SeaweedFS نیست، یا کلیدهای S3 در `.dvc/config.local` نیستند | `uv run dvc status -c` و `git tag` (باید `data-v1` و `data-v2` را ببینید). جلسه‌ی ۴، گام ۳ و ۵ |
-| `make drift` پیام‌های `SyntaxWarning: invalid escape sequence` | هشدار بی‌ضرر کتابخانه (فقط بار اول که فایل‌ها compile می‌شوند) | نادیده بگیرید؛ اسکریپت ما آن‌ها را خاموش می‌کند و فقط اگر قبل از import چاپ شد دیده می‌شود |
-| `verify.sh s13` در بررسی‌های CI و ml-ci و retrain `FAIL` می‌دهد، ولی در Gitea سبز است | verify بدون رمز نمی‌تواند API گیتی را بخواند (بدون terminal یا با Enter خالی) | در یک ترمینال معمولی اجرا کنید و رمز را بدهید، یا `GITEA_USER=student GITEA_PASSWORD='...' ~/mlops-lab/scripts/verify.sh s13` (رمز را در تاریخچه‌ی ترمینال نگذارید؛ ترجیحاً با prompt) |
-| `verify.sh s13`: ۵xx دیده نشده یا ترافیک کم است | داشبورد را دیده‌اید ولی `make api-break` و `make load` را نزده‌اید | گام ۳ را از «خراب کردن سرویس» تکرار کنید |
-| Windows: دستورها خطای عجیب می‌دهند | از PowerShell استفاده می‌کنید | همه‌ی دستورها را داخل WSL Ubuntu بزنید |
-| tag `v0.11.0` روی commit قدیمی است | tag را پیش از `git switch main && git pull` ساخته‌اید | `git tag -d v0.11.0 && git push origin :refs/tags/v0.11.0`، بعد روی `main` به‌روز دوباره tag و push |
+| A run in Gitea stays `Waiting` or `Queued` forever | The runner is not running or is not registered | `docker ps --filter name=gitea-runner`. If missing: `make runner-up`. Log: `docker logs --tail 20 gitea-runner`. In Gitea (Site Administration, Actions, Runners) it must be `Idle` |
+| The runner log keeps showing `Error: token is empty` and `Waiting to retry` | The line `RUNNER_TOKEN=` in `~/mlops-lab/compose/.env` is empty; usually creating `TOKEN` and writing it to `.env` were done in two different terminals | In one terminal: `cd ~/mlops-lab/compose`, create the token again, `echo "${#TOKEN}"` must give `40`, run the command that writes to `.env`, then `docker compose --profile ci up -d --force-recreate gitea-runner` |
+| `make: *** No rule to make target 'runner-up'` | This session's Makefile has not been copied into the project yet, or you are on the wrong branch | `git branch --show-current` must be `feature/ci-monitoring`; copy the files. Or directly: `cd ~/mlops-lab/compose && docker compose --profile ci up -d gitea-runner` |
+| `make: *** No rule to make target 'lint'` (or another target) | The terminal is still in `~/mlops-lab/compose`, not in the project | Check `pwd`, then `cd ~/work/churn-mlops` and try again |
+| Runner log: `Cannot ping the Gitea instance server` or `Failed to register` | The token is empty or old | Create the token again (Step 1) and `make runner-up`; if needed, once `docker compose --profile ci up -d --force-recreate gitea-runner` in `~/mlops-lab/compose` |
+| The job immediately fails with `failed to create container` or `Duplicate mount point: /var/run/docker.sock` | An old runner `config.yaml` mounts the socket again by itself | `git -C ~/mlops-lab pull` (the file has been fixed), then `docker compose --profile ci up -d --force-recreate gitea-runner` |
+| Job: `Error response from daemon: No such image: mlops/ci-job:1.0` or `pull access denied` | The job image is not on your laptop and not on the internet either | `docker image ls mlops/ci-job`. Install it from the offline bundle (`install-from-bundle.sh`) or ask the instructor |
+| Checkout step: `Unable to clone http://localhost:3000/actions/checkout ... connection refused` | You wrote `uses: actions/checkout@v4` in the workflow | Delete it and put in the four lines `git init`, `remote add`, `fetch`, `checkout` from `ci.yaml`. `uses:` downloads from the internet (or from an `actions/checkout` repository inside Gitea, which we do not have) |
+| Checkout: `fatal: unable to access 'http://localhost:3000/...'` | You wrote the repository address with `localhost`. Inside the job container, `localhost` is the job itself | Use the internal address `http://gitea:3000` (as in `ci.yaml`) |
+| `install dependencies` step: `Failed to fetch` or `error sending request for url (https://pypi.org/...)` | The job cannot reach PyPI | Internet or the instructor's mirror. With a mirror: put `UV_DEFAULT_INDEX` in the workflow's `env:` section |
+| `lint` step is red: `Would reformat` or `E501` | The code you pushed also fails lint on your laptop | Run `make lint` on your laptop, then `uv run ruff format .` and commit again |
+| `test` step is red but green on the laptop | A file the test needs is not in Git (for example it is in `.gitignore`) | `git status --ignored` and `git ls-files`; CI sees only what was committed |
+| `build image` step: `failed to resolve source metadata for docker.io/docker/dockerfile:1` | The first line of the `Dockerfile` (`# syntax=docker/dockerfile:1`) asks Docker Hub every time; with no internet or an unstable connection, the build breaks | Delete the first line of the Dockerfile (we do not use its special feature) and commit |
+| `build image` step: `Cannot connect to the Docker daemon` | The socket did not reach the job | `docker compose --profile ci up -d --force-recreate gitea-runner`. In Docker Desktop, `/var/run/docker.sock` must exist |
+| `scan image` step is red and in the table the `Library` is a system package (`apt`, `openssl`, `libssl3`...) and the Target has type `debian` | The base image `python:3.12-slim-bookworm` on your laptop is old | `docker pull python:3.12-slim-bookworm`, then in Gitea click **Re-run all jobs** on the run |
+| `scan image` step is red with a `CRITICAL` or `HIGH` table | Trivy found a vulnerability that has a fix, and the old library is still in use | Read the table: look at the `Library` and `Fixed Version` columns and upgrade the library: `uv lock --upgrade-package NAME` and then commit. Do not remove the scan step |
+| `push image` step: `connection refused` to `localhost:5001` | The local registry is stopped | `docker ps --filter name=kind-registry`; if stopped: `docker start kind-registry` (or `make k8s-up`) |
+| `push image` did not run at all | It is not on a PR; it runs only on `main` (`if:`) | This is normal. After the Merge, look at the run on `main` |
+| `ml-ci`, `pull the data` step: `bad DVC file name 'data/raw/churn.csv.dvc' is git-ignored` | The line `data/` is back in the project's `.gitignore` (Session 4 said to delete it). You did not see it on the laptop because the pointer file was already in Git | `git check-ignore -v --no-index data/raw/churn.csv.dvc` shows the line. Change that line to `data/processed/`, commit and push; the run repeats on the same PR by itself |
+| `ml-ci`: `dvc pull` error `Unable to locate credentials` or `403` | The secrets are missing or their names are wrong | In Settings, Actions, Secrets exactly `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Then re-run the workflow |
+| `ml-ci`: `dvc pull` cannot connect to `localhost:8333` | The step `point DVC at the S3 server` was deleted | The address inside the Docker network is `http://seaweedfs:8333`, not `localhost` |
+| `ml-ci`: `unknown Git revision origin/main` | The `main` branch was not fetched | Restore the same line `git fetch ... origin main:refs/remotes/origin/main` |
+| `ml-ci` is green but there is no comment on the PR | Posting the comment failed, or the PR is from a fork | Log of the step `comment on the pull request`: `HTTP Error 403` means the token is not allowed (in this lab the PR is from the same repository and it should work) |
+| `ml-ci` did not run at all | The PR's changes do not match `paths:` (for example only the README changed) | This is normal. Change `params.yaml` or a file in `src/` |
+| retrain: you do not see the `Run Workflow` button | The file is not on the repository's default branch (the Step 1 PR is not merged yet), or the repository's default branch is not `main` | Merge the Step 1 PR. In Gitea: Settings, Branches, Default Branch must be `main` |
+| retrain: `MLflow server not reachable at http://mlflow:5000` | MLflow is stopped | `cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow` and run again |
+| `make mon-up`: `network mlops-lab declared as external, but could not be found` | The lab network does not exist (the compose services never came up) | `cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow` |
+| `make mon-up`: `port is already allocated` for 9090 or 3001 or 8003 | Another program has that port (preflight warns about this) | `docker ps --filter publish=9090`. Change the port temporarily: `PROMETHEUS_PORT=9091 make mon-up` (and `GRAFANA_PORT`, `API_PORT`) |
+| Prometheus: target `churn-api` is `down` | The API did not come up, or it did not load the model and keeps restarting | `docker logs mlops-monitoring-churn-api-mon-1`. If it cannot find `MLflow`: `docker compose up -d mlflow` in `~/mlops-lab/compose` |
+| `curl http://localhost:8003/ready` gives `503` | There is no `@champion`, or MLflow was stopped | `make models` and, if needed, `make promote`, then `make api-fix` |
+| The Grafana dashboard is empty or shows `No data` | There is no traffic, or the time range is too large | `make load DURATION=60`; at the top right set the range to `Last 5 minutes`. A red `Query error` under each panel means the data source; look at `http://localhost:9090/targets` |
+| Grafana: `Datasource prometheus-lab was not found` | The folder `monitoring/grafana/provisioning` is missing or mounted wrongly | Run `docker compose -f monitoring/docker-compose.yml up -d --force-recreate grafana` in the project folder and check the file `datasources/prometheus.yml` |
+| Nothing changed after editing `alerts.yml` | Prometheus reads the file only at start or on reload | `curl -X POST http://localhost:9090/-/reload` and then `http://localhost:9090/rules` |
+| `make load`: `No such file ... scripts/loadgen.py` | The session files were not copied | `cp $S/scripts/*.py scripts/` (and `S=~/mlops-lab/s13`) |
+| `make drift`: `Failed to spawn: dvc` or `No module named 'evidently'` | The `drift` group is not installed | `uv add --group drift "evidently==0.7.23"`; always run with `make drift` (or `uv run --group drift ...`) |
+| `make drift`: `ImportError: cannot import name 'infer_dtype_from_object'` | pandas is version `3.1` and Evidently 0.7.23 does not work with it | `uv add "pandas>=3.0.5,<3.1"` and run `make drift` again |
+| `make drift`: `dvc get` with `returned non-zero exit status 255` (or `403 Forbidden`) | The S3 keys are not loaded in this terminal | `set -a; . ./.env; set +a` and run `make drift` again |
+| `make drift`: `dvc get` error `No storage files available` or `Unable to locate credentials` | The data of one of the tags is not in SeaweedFS, or the S3 keys are not in `.dvc/config.local` | `uv run dvc status -c` and `git tag` (you should see `data-v1` and `data-v2`). Session 4, Steps 3 and 5 |
+| `make drift` prints `SyntaxWarning: invalid escape sequence` messages | A harmless library warning (only the first time, when files are compiled) | Ignore it; our script silences them, and you only see them if something printed before the import |
+| `verify.sh s13` gives `FAIL` on the CI, ml-ci and retrain checks, but it is green in Gitea | Without a password, verify cannot read the Gitea API (no terminal, or an empty Enter) | Run it in a normal terminal and enter the password, or `GITEA_USER=student GITEA_PASSWORD='...' ~/mlops-lab/scripts/verify.sh s13` (do not leave the password in the terminal history; the prompt is better) |
+| `verify.sh s13`: no 5xx seen or traffic is low | You saw the dashboard but did not run `make api-break` and `make load` | Repeat Step 3 from "Break the service and see the error on the dashboard" |
+| Windows: commands give strange errors | You are using PowerShell | Run all commands inside WSL Ubuntu |
+| The tag `v0.11.0` is on an old commit | You created the tag before `git switch main && git pull` | `git tag -d v0.11.0 && git push origin :refs/tags/v0.11.0`, then tag again and push on the updated `main` |
 
-**نگه‌دارید:** سرویس‌های آزمایشگاه، registry و runner را تا جلسه‌ی ۱۴ پاک نکنید (`docker compose down -v` ممنوع). جلسه‌ی ۱۴ اجرای سرتاسری از یک clone تمیز است و همین پروژه را می‌خواهد. وقتی کارتان تمام شد، مانیتورینگ را می‌توانید برای صرفه‌جویی در حافظه خاموش کنید:
+**Keep:** do not delete the lab services, the registry and the runner until Session 14 (`docker compose down -v` is forbidden). Session 14 is an end-to-end run from a clean clone and needs this same project. When you are finished, you can turn off monitoring to save memory:
 
 ```bash
 make mon-down
 ```
 
-تکلیف در [HOMEWORK.md](HOMEWORK.md) است.
-
-</div>
+The homework is in [HOMEWORK.md](HOMEWORK.md).

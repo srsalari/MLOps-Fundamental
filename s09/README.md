@@ -1,21 +1,19 @@
-<div dir="rtl">
+# Session 9 Lab — A Secure Docker Image for the API
 
-# آزمایشگاه جلسه‌ی ۹ — Docker image امن برای API
+In Session 8 you ran the FastAPI service on your own laptop. In this lab you put the same service inside a **Docker image**, so it runs exactly the same on any machine (and, in Session 11, on Kubernetes). You build the image **small** (multi-stage), run it as a **non-root** user, and use a `.dockerignore` to keep secret files (like `.env`) out of it. You start it next to MLflow on a Docker network, scan it for vulnerabilities with **Trivy** (offline), fix at least two of them, and finally push `churn-api:0.7.0` to the local registry (`localhost:5001`).
 
-در جلسه‌ی ۸ سرویس FastAPI را روی لپ‌تاپ خودتان اجرا کردید. در این آزمایشگاه همان سرویس را داخل یک **Docker image** می‌گذارید تا روی هر ماشینی (و در جلسه‌ی ۱۱ روی Kubernetes) دقیقاً یکسان اجرا شود. image را **کوچک** می‌سازید (چند مرحله‌ای)، با کاربر **غیر root** اجرا می‌کنید، با یک `.dockerignore` جلوی رفتن فایل‌های محرمانه (مثل `.env`) را می‌گیرید، کنار MLflow روی یک شبکه‌ی Docker بالا می‌آورید، با **Trivy** (به‌صورت آفلاین) آسیب‌پذیری‌هایش را اسکن می‌کنید، حداقل دو مورد را درست می‌کنید و در پایان `churn-api:0.7.0` را به registry محلی (`localhost:5001`) push می‌کنید.
+Approximate time: 75 minutes.
 
-زمان تقریبی: ۷۵ دقیقه.
+## Before you start
 
-## پیش از شروع
-
-1. پروژه‌ی جلسه‌ی ۸ سالم باشد: `main` شامل tag `v0.6.0` است، مدل `churn` در Registry alias `@champion` دارد و سرویس‌های جلسه‌های قبل (SeaweedFS و MLflow) را پاک نکرده‌اید (`docker compose down -v` نزده باشید).
-2. بررسی آمادگی را اجرا کنید:
+1. Your Session 8 project must be in good shape: `main` has the tag `v0.6.0`, the `churn` model has the alias `@champion` in the Registry, and you have not deleted the services from earlier sessions (SeaweedFS and MLflow). In other words, you did not run `docker compose down -v`.
+2. Run the readiness check:
 
 ```bash
 ~/mlops-lab/s09/preflight.sh
 ```
 
-اگر خطایی داد، پیام آن راه‌حل را می‌گوید. بعد مخزن دوره را به‌روز کنید و مسیر این پوشه را نگه دارید:
+If it reports an error, the message tells you how to fix it. Then update the course repo and keep the path of this folder in a variable:
 
 ```bash
 git -C ~/mlops-lab pull
@@ -25,53 +23,53 @@ git -C ~/mlops-lab pull
 K=~/mlops-lab/s09
 ```
 
-در این جلسه همه‌ی کار در یک ترمینال انجام می‌شود، چون container در پس‌زمینه (`-d`) اجرا می‌شود. اگر ترمینال را بستید، خط `K=...` را دوباره بزنید. دانشجوهای Windows همه‌ی دستورها را داخل WSL Ubuntu اجرا کنند، نه PowerShell؛ Docker هم داخل همان Ubuntu نصب است (جلسه‌ی ۲) و باید روشن باشد. دانشجوهای macOS: Docker Desktop (یا Colima) باید در حال اجرا باشد.
+In this session you do all the work in one terminal, because the container runs in the background (`-d`). If you close the terminal, run the `K=...` line again. Windows users run every command inside Ubuntu (WSL2), not PowerShell; Docker is installed inside that same Ubuntu (Session 2) and must be running. macOS users: Docker Desktop (or Colima) must be running.
 
-## مفهوم‌ها در یک نگاه
+## Concepts at a glance
 
-| واژه | معنی |
+| Term | Meaning |
 | --- | --- |
-| image | یک «بسته‌ی» فقط‌خواندنی از برنامه و همه‌ی چیزهایی که برای اجرا لازم دارد (پایتون، کتابخانه‌ها، کد) |
-| container | یک نمونه‌ی در حال اجرا از یک image؛ از یک image می‌شود چند container ساخت |
-| Dockerfile | دستورالعمل ساخت image، خط به خط (هر دستور یک لایه می‌سازد) |
-| لایه (layer) | نتیجه‌ی یک دستور Dockerfile؛ اگر چیزی عوض نشود، Docker لایه را از cache برمی‌دارد و دوباره نمی‌سازد |
-| multi-stage build | چند `FROM` در یک Dockerfile: مرحله‌ی اول ابزار می‌خواهد و می‌سازد، مرحله‌ی آخر فقط نتیجه را برمی‌دارد؛ ابزار ساخت وارد image نهایی نمی‌شود |
-| base image | image‌ای که از آن شروع می‌کنیم؛ اینجا `python:3.12-slim-bookworm` (Debian 12 کم‌حجم) |
-| `.dockerignore` | فهرست چیزهایی که هرگز به Docker داده نمی‌شود (مثل `.env`، `.git`، داده‌ها)؛ کوچک‌تر و امن‌تر |
-| کاربر غیر root | داخل container برنامه با کاربر معمولی (`app`، شماره‌ی ۱۰۰۰۱) اجرا شود، نه root؛ اگر کسی به برنامه نفوذ کند کمتر می‌تواند خرابی بسازد |
-| HEALTHCHECK | دستوری که Docker هر چند ثانیه اجرا می‌کند تا بداند container سالم است (`healthy`) یا نه |
-| شبکه‌ی Docker | container‌هایی که روی یک شبکه‌اند، همدیگر را با نام می‌بینند (`http://mlflow:5000`) |
-| registry | انبار image‌ها؛ ما یک registry محلی روی `localhost:5001` می‌گذاریم |
-| CVE | شناسه‌ی یک آسیب‌پذیری امنیتی شناخته‌شده (مثل `CVE-2023-45853`) |
-| Trivy | اسکنری که پکیج‌های داخل image را با پایگاه داده‌ی CVEها مقایسه می‌کند |
-| severity | شدت آسیب‌پذیری: `LOW`، `MEDIUM`، `HIGH`، `CRITICAL` |
-| fixable | یعنی نسخه‌ی اصلاح‌شده‌ای از پکیج وجود دارد؛ فقط این‌ها را می‌شود با به‌روز کردن درست کرد |
+| image | A read-only "package" with the program and everything it needs to run (Python, libraries, code) |
+| container | A running instance of an image; you can create many containers from one image |
+| Dockerfile | The recipe for building an image, line by line (each instruction creates a layer) |
+| layer | The result of one Dockerfile instruction; if nothing changed, Docker takes the layer from its cache and does not rebuild it |
+| multi-stage build | Several `FROM` lines in one Dockerfile: the first stage needs tools and builds things, the last stage only takes the result; the build tools do not end up in the final image |
+| base image | The image we start from; here it is `python:3.12-slim-bookworm` (a small Debian 12) |
+| `.dockerignore` | A list of things that are never given to Docker (like `.env`, `.git`, data); this makes the image smaller and safer |
+| non-root user | Inside the container, the program runs as a normal user (`app`, ID 10001), not as root; if someone breaks into the program, they can do less damage |
+| HEALTHCHECK | A command that Docker runs every few seconds to find out whether the container is healthy (`healthy`) or not |
+| Docker network | Containers on the same network can see each other by name (`http://mlflow:5000`) |
+| registry | A store for images; we run a local registry on `localhost:5001` |
+| CVE | The ID of a known security vulnerability (for example `CVE-2023-45853`) |
+| Trivy | A scanner that compares the packages inside an image with a database of CVEs |
+| severity | How serious a vulnerability is: `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` |
+| fixable | A fixed version of the package exists; only these can be solved by upgrading |
 
-نکته‌ی مهم: مدل **داخل image نیست**. container هنگام روشن شدن مدل `@champion` را از MLflow می‌گیرد (مثل جلسه‌ی ۸). پس image فقط کد و کتابخانه‌ها را دارد و برای عوض شدن مدل لازم نیست image دوباره ساخته شود.
+Important: the model is **not inside the image**. When the container starts, it downloads the `@champion` model from MLflow (like in Session 8). So the image only has code and libraries, and you do not need to rebuild the image when the model changes.
 
-## نتیجه‌ی نهایی
+## End result
 
-- <bdi dir="rtl">image با نام `churn-api:0.7.0` (چند مرحله‌ای، حدود 1.29GB، کاربر `app`، دارای HEALTHCHECK)</bdi>
-- <bdi dir="rtl">container روی `http://localhost:8001` کنار MLflow، با `/ready` سالم</bdi>
-- اسکن Trivy که برای آسیب‌پذیری‌های قابل‌رفع (HIGH و CRITICAL) سبز است
-- <bdi dir="rtl">image در registry محلی `localhost:5001/churn-api:0.7.0`</bdi>
-- کد در Git با tag نسخه‌ی `v0.7.0`
+- An image named `churn-api:0.7.0` (multi-stage, about 1.29GB, user `app`, with a HEALTHCHECK)
+- A container on `http://localhost:8001` next to MLflow, healthy on `/ready`
+- A Trivy scan that is green for fixable vulnerabilities (HIGH and CRITICAL)
+- The image in the local registry as `localhost:5001/churn-api:0.7.0`
+- The code in Git with the version tag `v0.7.0`
 
-## فایل‌های این پوشه
+## Files in this folder
 
-| فایل | مقصد در پروژه | کار |
+| File | Destination in project | Purpose |
 | --- | --- | --- |
-| `Dockerfile` | ریشه‌ی پروژه | ساخت image در دو مرحله (build و runtime) |
-| `dockerignore` | `.dockerignore` در ریشه‌ی پروژه | فهرست چیزهایی که وارد image نشوند (نام فایل مقصد با نقطه شروع می‌شود) |
-| `Makefile` | ریشه‌ی پروژه (جای Makefile جلسه‌ی ۸) | هدف‌های تازه‌ی `image`، `scan`، `run-image` و `push` |
-| `Dockerfile.naive` | فقط برای مقایسه | نسخه‌ی «ساده‌لوحانه»؛ برای ساخت لازم نیست |
-| `preflight.sh` | اجرا از همین پوشه | بررسی آمادگی پیش از کلاس |
+| `Dockerfile` | project root | Builds the image in two stages (build and runtime) |
+| `dockerignore` | `.dockerignore` in the project root | Lists what must not go into the image (the destination file name starts with a dot) |
+| `Makefile` | project root (replaces the Session 8 Makefile) | The new targets `image`, `scan`, `run-image` and `push` |
+| `Dockerfile.naive` | for comparison only | The "naive" version; you do not need it to build anything |
+| `preflight.sh` | run from this folder | Readiness check before class |
 
-توضیح خط‌به‌خط فایل‌های این جلسه به فارسی: [CODE.md](CODE.md) (در VS Code با Ctrl+Shift+V یا در GitHub باز کنید).
+Line-by-line explanation of this session's files: [CODE.md](CODE.md) (open it in VS Code with Ctrl+Shift+V, or on GitHub).
 
 ---
 
-## گام ۱ — وضعیت شروع و ابزارها (۱۰ دقیقه)
+## Step 1 — Starting state and tools (10 min)
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull
@@ -81,13 +79,13 @@ cd ~/work/churn-mlops && git switch main && git pull
 git describe --tags
 ```
 
-انتظار: `v0.6.0` (اگر تکلیف جلسه‌ی ۸ را merge کرده‌اید چیزی مثل `v0.6.0-2-g1a2b3c4` می‌بینید؛ مشکلی نیست)
+Expected: `v0.6.0` (if you merged the Session 8 homework you see something like `v0.6.0-2-g1a2b3c4`; that is fine)
 
 ```bash
 git switch -c feature/container-image
 ```
 
-سرویس‌های جلسه‌های قبل را روشن کنید (container ما باید MLflow را روی شبکه‌ی `mlops-lab` ببیند):
+Start the services from earlier sessions (our container must be able to reach MLflow on the `mlops-lab` network):
 
 ```bash
 cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow
@@ -97,35 +95,35 @@ cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow
 curl -s http://localhost:5050/health
 ```
 
-انتظار: `OK`
+Expected: `OK`
 
 ```bash
 cd ~/work/churn-mlops
 ```
 
-حالا ابزار اسکن را بررسی کنید:
+Now check the scanner:
 
 ```bash
 trivy --version
 ```
 
-انتظار: خطی که با `Version: 0.74.0` شروع می‌شود. (اگر دستور پیدا نشد، `trivy` نصب نیست: `~/mlops-lab/scripts/install-from-bundle.sh` را از بسته‌ی دوره اجرا کنید.)
+Expected: a line that starts with `Version: 0.74.0`. (If the command is not found, `trivy` is not installed: run `~/mlops-lab/scripts/install-from-bundle.sh` from the course bundle.)
 
-<bdi dir="rtl">Trivy برای کار آفلاین به یک **پایگاه داده‌ی آسیب‌پذیری** روی دیسک نیاز دارد (حدود 1.5GB). این پایگاه با بسته‌ی دوره می‌آید و Trivy آن را از پوشه‌ای می‌خواند که متغیر `TRIVY_CACHE_DIR` نشان می‌دهد. `Makefile` این جلسه خودش `TRIVY_CACHE_DIR` را برابر `~/.cache/trivy` می‌گذارد، همان جایی که `install-from-bundle.sh` پایگاه را می‌ریزد. بدون این متغیر، Trivy در macOS در `~/Library/Caches/trivy` دنبال پایگاه می‌گردد و آن را پیدا نمی‌کند. اگر پایگاه را جای دیگری گذاشته‌اید، هنگام `make scan` متغیر را بدهید: `make scan TRIVY_CACHE_DIR=/مسیر/شما`.</bdi>
+To work offline, Trivy needs a **vulnerability database** on disk (about 1.5GB). This database comes with the course bundle, and Trivy reads it from the folder that the variable `TRIVY_CACHE_DIR` points to. The `Makefile` of this session sets `TRIVY_CACHE_DIR` to `~/.cache/trivy` by itself, which is where `install-from-bundle.sh` puts the database. Without this variable, Trivy on macOS looks for the database in `~/Library/Caches/trivy` and does not find it. If you put the database somewhere else, pass the variable when you run `make scan`: `make scan TRIVY_CACHE_DIR=/your/path`.
 
-بررسی کنید پایگاه آنجاست:
+Check that the database is there:
 
 ```bash
 ls ~/.cache/trivy/db
 ```
 
-انتظار: دو فایل `metadata.json` و `trivy.db`
+Expected: two files, `metadata.json` and `trivy.db`
 
-یک تفاوت مهم با اسکن‌های «آنلاین»: در همه‌ی دستورهای Trivy این جلسه گزینه‌ی `--skip-db-update` هست، یعنی «پایگاه داده را از اینترنت به‌روز نکن، همان که روی دیسک است را استفاده کن». این کار هم سریع است و هم در کلاس بدون اینترنت جواب می‌دهد.
+One important difference from "online" scans: every Trivy command in this session has the option `--skip-db-update`. It means "do not update the database from the internet; use the one on disk". This is fast, and it also works in class without internet.
 
-## گام ۲ — Dockerfile و `.dockerignore` (۱۵ دقیقه)
+## Step 2 — Dockerfile and `.dockerignore` (15 min)
 
-فایل‌های آماده را کپی کنید:
+Copy the ready-made files:
 
 ```bash
 cp $K/Dockerfile .
@@ -139,32 +137,32 @@ cp $K/dockerignore .dockerignore
 cp $K/Makefile .
 ```
 
-> اگر به `Makefile` خودتان هدف دیگری اضافه کرده‌اید، فقط چهار هدف تازه (`image`، `scan`، `run-image`، `push`) و متغیرهای بالای آن‌ها (`IMAGE`، `TAG`، `REGISTRY`، `NETWORK`، `MLFLOW_IN_DOCKER`، `TRIVY_CACHE_DIR`) را اضافه کنید.
+> If you added other targets to your own `Makefile`, add only the four new targets (`image`, `scan`, `run-image`, `push`) and the variables above them (`IMAGE`, `TAG`, `REGISTRY`, `NETWORK`, `MLFLOW_IN_DOCKER`, `TRIVY_CACHE_DIR`).
 
-فایل `Dockerfile` را در ویرایشگر باز کنید. ساختار آن این است (توضیح خط‌به‌خط در [CODE.md](CODE.md)):
+Open the `Dockerfile` in your editor. Its structure is this (line-by-line explanation in [CODE.md](CODE.md)):
 
-| بخش | کار |
+| Part | Purpose |
 | --- | --- |
-| `FROM ... AS build` | مرحله‌ی اول: پایتون + ابزار `uv`؛ کتابخانه‌های پروژه را در `/app/.venv` نصب می‌کند |
-| `COPY pyproject.toml uv.lock README.md` و بعد `uv sync` | اول فقط فایل‌های وابستگی را کپی می‌کنیم تا لایه‌ی کتابخانه‌ها cache شود |
-| `COPY src` و `uv sync --no-editable` | بعد کد خودمان را نصب می‌کنیم |
-| `FROM ... AS runtime` | مرحله‌ی دوم: یک پایتون تازه؛ فقط پوشه‌ی `.venv` از مرحله‌ی اول کپی می‌شود (`uv` و ابزار ساخت نمی‌آیند) |
-| `useradd --uid 10001 app` و `USER app` | برنامه با کاربر غیر root اجرا می‌شود |
-| `ENV ...` | تنظیم‌هایی که MLflow و پایتون لازم دارند (از جمله `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false` که از جلسه‌ی ۸ می‌شناسید) |
-| `HEALTHCHECK` | هر ۱۰ ثانیه آدرس `/health` را صدا می‌زند |
-| `CMD` | اجرای uvicorn روی `0.0.0.0:8000` (داخل container باید روی همه‌ی نشانی‌ها گوش دهد) |
+| `FROM ... AS build` | Stage 1: Python + the `uv` tool; installs the project libraries into `/app/.venv` |
+| `COPY pyproject.toml uv.lock README.md`, then `uv sync` | First we copy only the dependency files, so the libraries layer is cached |
+| `COPY src` and `uv sync --no-editable` | Then we install our own code |
+| `FROM ... AS runtime` | Stage 2: a fresh Python; only the `.venv` folder is copied from stage 1 (`uv` and the build tools do not come along) |
+| `useradd --uid 10001 app` and `USER app` | The program runs as a non-root user |
+| `ENV ...` | Settings that MLflow and Python need (including `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false`, which you know from Session 8) |
+| `HEALTHCHECK` | Calls the `/health` address every 10 seconds |
+| `CMD` | Runs uvicorn on `0.0.0.0:8000` (inside a container it must listen on all addresses) |
 
-یک نکته: فایل `README.md` هم کپی می‌شود، چون `pyproject.toml` پروژه `readme = "README.md"` دارد و بدون آن نصب پروژه خطا می‌دهد.
+One note: the `README.md` file is copied too, because your project's `pyproject.toml` has `readme = "README.md"`, and installing the project fails without it.
 
-فایل `.dockerignore` هم باز کنید. هر خط یک چیز است که **هرگز** وارد build نمی‌شود: `.git`، `.venv`، `.env`، داده‌ها (`data/`)، مدل‌ها (`models/`)، `mlruns/` و cacheها. مهم‌ترین خط‌ها `.env` و `.env.*` هستند، چون کلیدهای آزمایشگاه در `.env` است.
+Also open the `.dockerignore` file. Each line is something that **never** goes into the build: `.git`, `.venv`, `.env`, data (`data/`), models (`models/`), `mlruns/` and caches. The most important lines are `.env` and `.env.*`, because the lab keys are in `.env`.
 
-حالا image را بسازید:
+Now build the image:
 
 ```bash
 make image
 ```
 
-انتظار (حدود ۵۰ ثانیه در بار اول؛ اعداد و زمان‌ها در سیستم شما فرق دارند): در میان خروجی خط‌هایی مثل این می‌آید:
+Expected (about 50 seconds the first time; numbers and times differ on your machine): somewhere in the output you see lines like these:
 
 ```
 Prepared 89 packages in 8.23s
@@ -174,35 +172,35 @@ warning: build_system.requires = ["uv-build>=0.11.11,<0.12.0"] does not contain 
 Bytecode compiled 8293 files in 86ms
 ```
 
-خط `warning: build_system.requires ...` بی‌خطر است. این مرحله بسته‌ها را از اینترنت (PyPI) یا آینه‌ی دوره می‌گیرد، پس به شبکه نیاز دارد. اگر بار دوم `make image` بزنید و چیزی عوض نشده باشد، همه‌ی لایه‌ها از cache می‌آیند و چند ثانیه بیشتر طول نمی‌کشد.
+The `warning: build_system.requires ...` line is harmless. This step downloads packages from the internet (PyPI) or from the course mirror, so it needs a network. If you run `make image` a second time and nothing has changed, all layers come from the cache and it takes only a few seconds.
 
-اندازه‌ی image را ببینید:
+Check the size of the image:
 
 ```bash
 docker images churn-api:0.7.0
 ```
 
-ستون اندازه باید حدود `1.29GB` باشد (در نسخه‌های قدیمی‌تر Docker نام ستون `SIZE` است و در نسخه‌های تازه `DISK USAGE` و `CONTENT SIZE`). بیشترِ آن همان `.venv` است (حدود 840MB، چون MLflow، scikit-learn، pandas، matplotlib و pyarrow سنگین‌اند).
+The size column should show about `1.29GB` (older Docker versions call the column `SIZE`; newer versions show `DISK USAGE` and `CONTENT SIZE`). Most of it is the `.venv` (about 840MB, because MLflow, scikit-learn, pandas, matplotlib and pyarrow are heavy).
 
-بررسی کنید برنامه با چه کاربری اجرا می‌شود:
+Check which user the program runs as:
 
 ```bash
 docker run --rm --entrypoint id churn-api:0.7.0
 ```
 
-انتظار:
+Expected:
 
 ```
 uid=10001(app) gid=10001(app) groups=10001(app)
 ```
 
-داخل `/app` چه چیزی هست؟
+What is inside `/app`?
 
 ```bash
 docker run --rm --entrypoint ls churn-api:0.7.0 -a /app
 ```
 
-انتظار:
+Expected:
 
 ```
 .
@@ -210,49 +208,49 @@ docker run --rm --entrypoint ls churn-api:0.7.0 -a /app
 .venv
 ```
 
-فقط `.venv`؛ نه کد منبع، نه `.env`، نه `.git`. و ابزار ساخت `uv` در image نهایی نیست:
+Only `.venv`: no source code, no `.env`, no `.git`. And the build tool `uv` is not in the final image:
 
 ```bash
 docker run --rm --entrypoint sh churn-api:0.7.0 -c 'which uv || echo "uv not found"'
 ```
 
-انتظار: `uv not found`
+Expected: `uv not found`
 
-> **اختیاری (برای کنجکاوها): مقایسه با Dockerfile ساده.** فایل `$K/Dockerfile.naive` نسخه‌ی «اولین تلاش» است: همه‌چیز را `COPY . .` می‌کند، با root اجرا می‌شود و `uv` را نگه می‌دارد. مدرس آن را ساخته است و اندازه‌اش 2.16GB شد (در برابر 1.29GB)، کاربرش `uid=0(root)` بود و فایل `.env` داخل image بود. نکته‌ی جالب: Trivy در آن image **هیچ secret** پیدا نکرد، حتی وقتی کلیدهای آزمایشگاه در `.env` بودند. یعنی اسکنر جلوی لو رفتن کلید را نمی‌گیرد؛ محافظ واقعی همان `.dockerignore` است. اگر می‌خواهید خودتان ببینید: `docker build -f $K/Dockerfile.naive -t churn-api:naive .` (حدود یک دقیقه و 2GB دیسک). این image را برای بقیه‌ی آزمایشگاه لازم ندارید.
+> **Optional (for the curious): compare with the naive Dockerfile.** The file `$K/Dockerfile.naive` is the "first attempt": it does `COPY . .` for everything, runs as root and keeps `uv`. The instructor built it: it was 2.16GB (against 1.29GB), its user was `uid=0(root)`, and the `.env` file was inside the image. The interesting part: Trivy found **no secrets** in that image, even though the lab keys were in `.env`. So a scanner does not protect you from leaking a key; the real protection is the `.dockerignore`. If you want to see it yourself: `docker build -f $K/Dockerfile.naive -t churn-api:naive .` (about one minute and 2GB of disk). You do not need this image for the rest of the lab.
 
-## گام ۳ — اجرای container کنار MLflow (۱۵ دقیقه)
+## Step 3 — Run the container next to MLflow (15 min)
 
 ```bash
 make run-image
 ```
 
-این هدف همان `docker run -d --name churn-api --network mlops-lab -p 127.0.0.1:8001:8000 -e MLFLOW_TRACKING_URI=http://mlflow:5000 churn-api:0.7.0` است. معنی گزینه‌ها:
+This target is the same as `docker run -d --name churn-api --network mlops-lab -p 127.0.0.1:8001:8000 -e MLFLOW_TRACKING_URI=http://mlflow:5000 churn-api:0.7.0`. What the options mean:
 
-| گزینه | معنی |
+| Option | Meaning |
 | --- | --- |
-| `-d` | در پس‌زمینه اجرا شود |
-| `--name churn-api` | نام container |
-| `--network mlops-lab` | به همان شبکه‌ای وصل شود که MLflow و SeaweedFS در آن‌اند |
-| `-p 127.0.0.1:8001:8000` | پورت ۸۰۰۰ داخل container روی پورت ۸۰۰۱ لپ‌تاپ شما (فقط از خود ماشین قابل دسترس) |
-| `-e MLFLOW_TRACKING_URI=http://mlflow:5000` | نشانی MLflow از دید container |
+| `-d` | Run in the background |
+| `--name churn-api` | The container name |
+| `--network mlops-lab` | Join the same network where MLflow and SeaweedFS are |
+| `-p 127.0.0.1:8001:8000` | Port 8000 inside the container becomes port 8001 on your laptop (reachable only from the machine itself) |
+| `-e MLFLOW_TRACKING_URI=http://mlflow:5000` | The MLflow address as the container sees it |
 
-چرا `http://mlflow:5000` و نه `http://localhost:5050`؟ داخل container، `localhost` یعنی خود container، نه لپ‌تاپ شما. MLflow روی شبکه‌ی `mlops-lab` با نام `mlflow` و پورت داخلی ۵۰۰۰ شناخته می‌شود؛ پورت ۵۰۵۰ فقط روی لپ‌تاپ شما باز است.
+Why `http://mlflow:5000` and not `http://localhost:5050`? Inside a container, `localhost` means the container itself, not your laptop. On the `mlops-lab` network, MLflow is known by the name `mlflow` and the internal port 5000; port 5050 is open only on your laptop.
 
-چند ثانیه صبر کنید (چند بار بزنید) تا وضعیت `healthy` شود:
+Wait a few seconds (run the next command a few times) until the status is `healthy`:
 
 ```bash
 docker ps --filter name=churn-api
 ```
 
-انتظار: ستون `STATUS` اول `Up 3 seconds (health: starting)` و بعد از حدود ۷ تا ۱۰ ثانیه `Up 9 seconds (healthy)`. (زمان‌ها فرق دارند.)
+Expected: the `STATUS` column first shows `Up 3 seconds (health: starting)`, and after about 7 to 10 seconds `Up 9 seconds (healthy)`. (Times differ.)
 
-لاگ container را ببینید:
+Look at the container log:
 
 ```bash
 docker logs churn-api
 ```
 
-انتظار (`ts`، `run_id` و `seconds` در سیستم شما فرق دارند):
+Expected (`ts`, `run_id` and `seconds` differ on your machine):
 
 ```
 INFO:     Started server process [1]
@@ -263,86 +261,86 @@ INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
 {"ts": "2026-10-23 13:46:07,515", "level": "INFO", "event": "request", "method": "GET", "path": "/health", "status": 200, "ms": 1.0}
 ```
 
-خط `model_loaded` یعنی مدل از MLflow بار شد. خط آخر (`GET /health`) از `HEALTHCHECK` است: Docker هر ۱۰ ثانیه `/health` را صدا می‌زند و هر بار یک خط در لاگ می‌ماند. عادی است. شماره‌ی `version` در سیستم شما همان نسخه‌ی `@champion` خودتان است.
+The `model_loaded` line means the model was loaded from MLflow. The last line (`GET /health`) comes from the `HEALTHCHECK`: Docker calls `/health` every 10 seconds, and each call leaves one line in the log. This is normal. The `version` number on your machine is the version of your own `@champion`.
 
-حالا از بیرون container صدایش بزنید (پورت ۸۰۰۱):
+Now call it from outside the container (port 8001):
 
 ```bash
 curl -s localhost:8001/ready
 ```
 
-انتظار (شماره‌ی نسخه در سیستم شما فرق دارد): `{"status":"ready","model_version":"2"}`
+Expected (the version number differs on your machine): `{"status":"ready","model_version":"2"}`
 
 ```bash
 curl -s -X POST localhost:8001/predict -H 'Content-Type: application/json' -d @examples/customer.json
 ```
 
-انتظار:
+Expected:
 
 ```
 {"churn_probability":0.9032,"churn":true,"threshold":0.5,"model_version":"2"}
 ```
 
-همان عددی که در جلسه‌ی ۸ با `make serve` گرفتید (۰٫۹۰۳۲). یعنی container همان رفتار را دارد.
+This is the same number you got in Session 8 with `make serve` (0.9032). So the container behaves the same.
 
-مرورگر: `http://localhost:8001/docs` را هم باز کنید؛ همان Swagger جلسه‌ی ۸.
+In the browser, also open `http://localhost:8001/docs`; it is the same Swagger page as in Session 8.
 
-**چه می‌شد اگر شبکه را اشتباه می‌دادید؟** اگر container را بدون `--network mlops-lab` یا با آدرس `localhost:5050` اجرا کنید، لاگ خط `model_load_failed` با پیام `MLflow server not reachable at ...` می‌دهد، container همچنان `healthy` می‌ماند (چون `/health` فقط زنده‌بودن را می‌سنجد) ولی `/ready` جواب `503` می‌دهد. همان تفاوت liveness و readiness جلسه‌ی ۸.
+**What if you gave the wrong network?** If you run the container without `--network mlops-lab`, or with the address `localhost:5050`, the log shows a `model_load_failed` line with the message `MLflow server not reachable at ...`. The container stays `healthy` (because `/health` only checks that the program is alive), but `/ready` answers `503`. This is the same liveness versus readiness difference from Session 8.
 
-حالا container را بردارید (برای گام‌های بعد لازم نیست). **همیشه نام کامل** بنویسید:
+Now remove the container (you do not need it for the next steps). **Always write the full name**:
 
 ```bash
 docker rm -f churn-api
 ```
 
-انتظار: `churn-api`
+Expected: `churn-api`
 
-اگر بعداً خواستید دوباره اجرا کنید، فقط `make run-image` را بزنید.
+If you want to run it again later, just run `make run-image`.
 
-## گام ۴ — اسکن با Trivy و اصلاح (۲۰ دقیقه)
+## Step 4 — Scan with Trivy and fix (20 min)
 
-> این گام برای `uv lock` و ساخت دوباره‌ی image به اینترنت یا آینه‌ی PyPI دوره نیاز دارد.
+> This step needs the internet or the course PyPI mirror, for `uv lock` and for rebuilding the image.
 
-اول اسکن را اجرا کنید:
+First run the scan:
 
 ```bash
 make scan
 ```
 
-این هدف `trivy image` را با گزینه‌های `--skip-db-update --offline-scan --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1` اجرا می‌کند. معنی:
+This target runs `trivy image` with the options `--skip-db-update --offline-scan --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1`. They mean:
 
-| گزینه | معنی |
+| Option | Meaning |
 | --- | --- |
-| `--skip-db-update --offline-scan` | بدون اینترنت، با پایگاه داده‌ی روی دیسک |
-| `--severity HIGH,CRITICAL` | فقط موارد مهم |
-| `--ignore-unfixed` | مواردی که هنوز نسخه‌ی اصلاح‌شده ندارند را نشمار (کاری از دست ما برنمی‌آید) |
-| `--exit-code 1` | اگر مورد باقی ماند، با خطا تمام شود (برای CI و «دروازه»ی کیفیت) |
+| `--skip-db-update --offline-scan` | No internet; use the database on disk |
+| `--severity HIGH,CRITICAL` | Only the serious findings |
+| `--ignore-unfixed` | Do not count findings that have no fixed version yet (there is nothing we can do about them) |
+| `--exit-code 1` | If any finding is left, end with an error (for CI and the quality "gate") |
 
-انتظار: اسکن **رد می‌شود**. خروجی یک جدول بلند است (چون Trivy هر فایل metadata پایتون را یک ردیف نشان می‌دهد؛ بیشترِ ردیف‌ها صفر مورد دارند). به خط‌های `Total:` نگاه کنید. بخش `Python (python-pkg)` حدود ۲۸ مورد را نشان می‌دهد (۵ مورد CRITICAL و ۲۳ مورد HIGH) و آخرِ خروجی:
+Expected: the scan **fails**. The output is a long table (because Trivy shows every Python metadata file as one row; most rows have zero findings). Look at the `Total:` lines. The `Python (python-pkg)` section shows about 28 findings (5 CRITICAL and 23 HIGH), and the very end of the output is:
 
 ```
 make: *** [scan] Error 1
 ```
 
-<bdi dir="rtl">`Error 1` یعنی «آسیب‌پذیری قابل‌رفع پیدا شد»؛ مشکل ابزار نیست، همان چیزی است که می‌خواستیم ببینیم.</bdi>
+`Error 1` means "a fixable vulnerability was found". It is not a problem with the tool; it is exactly what we wanted to see.
 
-یک نکته درباره‌ی خروجی: بخش Python بیشترِ موارد را از دو کتابخانه می‌آورد: **`certifi`** و **`pillow`**. (`pillow` را MLflow از طریق matplotlib وارد می‌کند.) اگر image ساده را اسکن می‌کردیم، مورد سومی هم بود: خود `uv` در image. در image ما `uv` اصلاً نیست، چون **multi-stage** آن را در مرحله‌ی build جا گذاشته. این اولین «اصلاح» ما بود، پیش از اسکن.
+A note about the output: most of the Python findings come from two libraries: **`certifi`** and **`pillow`**. (MLflow brings in `pillow` through matplotlib.) If we had scanned the naive image, there would be a third finding: `uv` itself inside the image. In our image there is no `uv` at all, because **multi-stage** left it behind in the build stage. That was our first "fix", made before the scan.
 
-برای دیدن جزئیات، فقط موارد CRITICAL را با جدول کامل ببینید (ستون‌های نسخه‌ی نصب‌شده، نسخه‌ی اصلاح‌شده و عنوان):
+To see the details, show only the CRITICAL findings with the full table (columns for installed version, fixed version and title):
 
 ```bash
 trivy image --skip-db-update --offline-scan --skip-version-check -q --scanners vuln --severity CRITICAL --table-mode detailed churn-api:0.7.0
 ```
 
-انتظار: دو بخش. بخش `churn-api:0.7.0 (debian 12.15)` با `Total: 2 (CRITICAL: 2)` و بخش `Python (python-pkg)` که `certifi` و `pillow` را با ستون «Fixed Version» نشان می‌دهد. اگر در ستون نسخه‌ی اصلاح‌شده عددی هست، می‌شود آن را درست کرد.
+Expected: two sections. The section `churn-api:0.7.0 (debian 12.15)` with `Total: 2 (CRITICAL: 2)`, and the section `Python (python-pkg)` which shows `certifi` and `pillow` with a "Fixed Version" column. If the fixed-version column has a number, it can be fixed.
 
-### ۴-۱. اصلاح: به‌روز کردن دو کتابخانه
+### 4-1. The fix: upgrade two libraries
 
 ```bash
 uv lock --upgrade-package certifi --upgrade-package pillow
 ```
 
-انتظار (نسخه‌ی شما ممکن است تازه‌تر باشد، چون `certifi` تقریباً هر هفته نسخه می‌دهد):
+Expected (your versions may be newer, because `certifi` releases a new version almost every week):
 
 ```
 Resolved 173 packages in 793ms
@@ -350,43 +348,43 @@ Updated certifi v2026.7.22 -> v2026.10.23
 Updated pillow v12.3.0 -> v13.0.0
 ```
 
-این دستور فقط این دو بسته را در `uv.lock` به نسخه‌ی تازه می‌برد و بقیه را دست نمی‌زند. تغییر را ببینید:
+This command moves only these two packages to a newer version in `uv.lock` and leaves the rest alone. Look at the change:
 
 ```bash
 git diff --stat
 ```
 
-انتظار: `uv.lock` عوض شده (حدود ۱۴۵ خط). `Makefile` هم در فهرست است، چون آن را در گام ۲ کپی کردید و هنوز commit نشده؛ طبیعی است.
+Expected: `uv.lock` changed (about 145 lines). `Makefile` is in the list too, because you copied it in Step 2 and have not committed it yet; that is normal.
 
-پیش از ساخت دوباره، مطمئن شوید چیزی خراب نشد:
+Before you rebuild, make sure nothing broke:
 
 ```bash
 uv run pytest -q
 ```
 
-انتظار: `21 passed` (بین ۲۵ تا ۷۰ ثانیه، بسته به لپ‌تاپ؛ چند هشدار هم طبیعی است)
+Expected: `21 passed` (25 to 70 seconds, depending on your laptop; a few warnings are normal)
 
-<bdi dir="rtl">image را دوباره بسازید (لایه‌ی کتابخانه‌ها چون `uv.lock` عوض شد دوباره ساخته می‌شود، حدود ۴۰ ثانیه):</bdi>
+Rebuild the image (the libraries layer is rebuilt because `uv.lock` changed, about 40 seconds):
 
 ```bash
 make image
 ```
 
-و دوباره اسکن کنید:
+And scan again:
 
 ```bash
 make scan
 ```
 
-انتظار: این بار **تمام می‌شود بدون `Error 1`**. بخش Python صفر مورد دارد.
+Expected: this time it **finishes without `Error 1`**. The Python section has zero findings.
 
-دوباره جزئیات CRITICAL را ببینید:
+Look at the CRITICAL details again:
 
 ```bash
 trivy image --skip-db-update --offline-scan --skip-version-check -q --scanners vuln --severity CRITICAL --table-mode detailed churn-api:0.7.0
 ```
 
-انتظار (فقط Debian مانده؛ ستون‌های وسطِ جدول را کوتاه کرده‌ایم):
+Expected (only Debian is left; we shortened the middle columns of the table):
 
 ```
 churn-api:0.7.0 (debian 12.15)
@@ -396,40 +394,40 @@ Total: 2 (CRITICAL: 2)
 │ zlib1g       │ CVE-2023-45853 │          │ will_not_fix │ 1:1.2.13.dfsg-1   │ │ zlib: integer overflow and resultant heap-based buffer overflow in zipOpenNewFileInZip4_6 │
 ```
 
-### ۴-۲. چرا ۶۳ مورد Debian ماند؟
+### 4-2. Why do 63 Debian findings remain?
 
-اگر `--ignore-unfixed` را برندارید هنوز ۶۳ مورد Debian (۶۱ مورد HIGH و ۲ مورد CRITICAL) هست. ستون وضعیت (`Status`) علت را می‌گوید:
+If you remove `--ignore-unfixed`, there are still 63 Debian findings (61 HIGH and 2 CRITICAL). The `Status` column tells you why:
 
-| وضعیت | معنی |
+| Status | Meaning |
 | --- | --- |
-| `affected` | آسیب‌پذیری شناخته‌شده است و Debian هنوز اصلاحیه‌ای نداده |
-| `will_not_fix` | Debian تصمیم گرفته برای این نسخه اصلاحیه ندهد (معمولاً ریسک پایین یا اصلاح خیلی پرهزینه) |
+| `affected` | The vulnerability is known and Debian has not released a fix yet |
+| `will_not_fix` | Debian decided not to release a fix for this version (usually low risk, or the fix is too costly) |
 
-یعنی با تغییر ما قابل‌رفع نیست. گزینه‌های واقعی: base image تازه‌تر (وقتی Debian اصلاحیه داد)، base دیگر (مثلاً `distroless`)، یا **قبول ریسک با مستندسازی** (در تکلیف انجام می‌دهید). به همین دلیل `--ignore-unfixed` را در دروازه گذاشته‌ایم: دروازه‌ای که همیشه قرمز باشد را همه نادیده می‌گیرند.
+So we cannot fix them with a change on our side. The real options are: a newer base image (when Debian releases a fix), a different base (for example `distroless`), or **accepting the risk and documenting it** (you do this in the homework). This is why we put `--ignore-unfixed` in the gate: a gate that is always red gets ignored by everyone.
 
-## گام ۵ — registry، push و پایان (۱۵ دقیقه)
+## Step 5 — Registry, push and finish (15 min)
 
-یک registry محلی روشن کنید. نام و گزینه‌ها عمداً همان اسکریپت `scripts/kind-up.sh` است تا در جلسه‌ی ۱۱ (Kubernetes با kind) دوباره از همین registry استفاده کنیم:
+Start a local registry. The name and options are deliberately the same as in the script `scripts/kind-up.sh`, so that in Session 11 (Kubernetes with kind) we can use this same registry again:
 
 ```bash
 docker run -d --restart=always -p 127.0.0.1:5001:5000 --network bridge --name kind-registry registry:3.1.0
 ```
 
-(اگر خطا داد که نام `kind-registry` از قبل هست، یعنی پیش‌تر ساخته‌اید؛ `docker start kind-registry` را بزنید.)
+(If it says the name `kind-registry` is already in use, you created it before; run `docker start kind-registry` instead.)
 
 ```bash
 curl -s localhost:5001/v2/_catalog
 ```
 
-انتظار: `{"repositories":[]}`
+Expected: `{"repositories":[]}`
 
-حالا push:
+Now push:
 
 ```bash
 make push
 ```
 
-انتظار (شناسه‌ی لایه‌ها و digest در سیستم شما فرق دارند):
+Expected (layer IDs and the digest differ on your machine):
 
 ```
 c3b6dd5ab597: Pushed
@@ -438,27 +436,27 @@ b3f6342d167d: Pushed
 0.7.0: digest: sha256:d70bf27e603914ff237e037c6a9f7156c6966458263ac140ace4da465cbb32bb size: 856
 ```
 
-این هدف دو کار می‌کند: `docker tag` (نام تازه‌ی `localhost:5001/churn-api:0.7.0` به همان image) و `docker push`. چون registry روی `localhost` است، Docker بدون تنظیم اضافه (`insecure-registries`) آن را می‌پذیرد. push در Docker Desktop حدود ۲ ثانیه طول می‌کشد.
+This target does two things: `docker tag` (gives the same image the new name `localhost:5001/churn-api:0.7.0`) and `docker push`. Because the registry is on `localhost`, Docker accepts it without extra configuration (`insecure-registries`). The push takes about 2 seconds on Docker Desktop.
 
 ```bash
 curl -s localhost:5001/v2/_catalog
 ```
 
-انتظار: `{"repositories":["churn-api"]}`
+Expected: `{"repositories":["churn-api"]}`
 
 ```bash
 curl -s localhost:5001/v2/churn-api/tags/list
 ```
 
-انتظار: `{"name":"churn-api","tags":["0.7.0"]}`
+Expected: `{"name":"churn-api","tags":["0.7.0"]}`
 
-حالا تغییرها را commit کنید:
+Now commit your changes:
 
 ```bash
 git status --short
 ```
 
-انتظار: فقط `.dockerignore`، `Dockerfile`، `Makefile` و `uv.lock` (فایل‌های تازه با `??` و تغییرکرده‌ها با `M`)
+Expected: only `.dockerignore`, `Dockerfile`, `Makefile` and `uv.lock` (new files with `??`, changed files with `M`)
 
 ```bash
 git add .dockerignore Dockerfile Makefile uv.lock && git commit -m "feat: container image for the API (multi-stage, non-root)"
@@ -468,13 +466,13 @@ git add .dockerignore Dockerfile Makefile uv.lock && git commit -m "feat: contai
 git status --short
 ```
 
-انتظار: خالی.
+Expected: empty.
 
 ```bash
 git push -u origin feature/container-image
 ```
 
-در Gitea (`http://localhost:3000`) برای شاخه‌ی `feature/container-image` یک Pull Request بسازید و در توضیح بنویسید:
+In Gitea (`http://localhost:3000`), create a Pull Request for the branch `feature/container-image` and write this in the description:
 
 ```
 Container image for the inference API.
@@ -484,7 +482,7 @@ Trivy (offline DB): fixed certifi and pillow with uv lock; remaining Debian find
 Makefile: image, scan, run-image, push.
 ```
 
-بازبینی و Merge کنید، بعد:
+Review and merge it, then:
 
 ```bash
 git switch main && git pull
@@ -500,56 +498,54 @@ git push origin v0.7.0
 
 ---
 
-## بررسی پایان کار
+## Final check
 
-بررسی‌ها container را هم می‌خواهند. container گام ۳ را پاک کردید، پس آن را با image نهایی دوباره روشن کنید (MLflow و registry محلی هم باید روشن باشند):
+The checks also need the container. You removed the Step 3 container, so start it again with the final image (MLflow and the local registry must be running too):
 
 ```bash
 make run-image
 ```
 
-حدود ۱۰ ثانیه صبر کنید تا `docker ps --filter name=churn-api` حالت `(healthy)` را نشان دهد. بعد در همان ترمینال:
+Wait about 10 seconds until `docker ps --filter name=churn-api` shows `(healthy)`. Then, in the same terminal:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s09
 ```
 
-انتظار: همه‌ی خط‌ها `[PASS]` باشند. اگر خطی `[FAIL]` شد، متن آن می‌گوید چه چیزی کم است؛ جدول عیب‌یابی را ببینید. اجرا کمی طول می‌کشد (اسکن Trivy را هم اجرا می‌کند). خروجی را همراه با تکلیف برای مدرس بفرستید.
+Expected: every line is `[PASS]`. If a line says `[FAIL]`, its text tells you what is missing; see the troubleshooting table. The run takes a little while (it also runs the Trivy scan). Send the output to the instructor together with your homework.
 
-## معیار پایان کار
+## Definition of Done
 
-- [ ] شاخه‌ی `feature/container-image` ساخته شد و با Pull Request وارد `main` شد
-- [ ] `Dockerfile` چند مرحله‌ای و `.dockerignore` در ریشه‌ی پروژه commit شدند
-- [ ] `docker run --rm --entrypoint id churn-api:0.7.0` کاربر `app` با شماره‌ی ۱۰۰۰۱ را نشان می‌دهد (نه root)
-- [ ] container با `make run-image` روی شبکه‌ی `mlops-lab` `healthy` شد و `curl localhost:8001/ready` جواب `ready` داد
-- [ ] `/predict` از داخل container همان پیش‌بینی جلسه‌ی ۸ را برای `examples/customer.json` داد
-- [ ] `make scan` سبز است (دو کتابخانه‌ی `certifi` و `pillow` به‌روز شدند و `uv.lock` commit شد)
-- [ ] می‌توانید توضیح دهید چرا ۶۳ مورد Debian ماند و `--ignore-unfixed` چه می‌کند
-- [ ] `churn-api:0.7.0` در `localhost:5001` است (`tags/list`)
-- [ ] tag `v0.7.0` روی `main` است و push شده
-- [ ] `~/mlops-lab/scripts/verify.sh s09` همه‌ی بررسی‌ها را `PASS` داد
+- [ ] The branch `feature/container-image` was created and merged into `main` with a Pull Request
+- [ ] The multi-stage `Dockerfile` and the `.dockerignore` are committed in the project root
+- [ ] `docker run --rm --entrypoint id churn-api:0.7.0` shows user `app` with ID 10001 (not root)
+- [ ] The container became `healthy` on the `mlops-lab` network with `make run-image`, and `curl localhost:8001/ready` answered `ready`
+- [ ] `/predict` from inside the container gave the same prediction as Session 8 for `examples/customer.json`
+- [ ] `make scan` is green (the two libraries `certifi` and `pillow` were upgraded and `uv.lock` was committed)
+- [ ] You can explain why 63 Debian findings remain and what `--ignore-unfixed` does
+- [ ] `churn-api:0.7.0` is in `localhost:5001` (`tags/list`)
+- [ ] The tag `v0.7.0` is on `main` and pushed
+- [ ] `~/mlops-lab/scripts/verify.sh s09` reported `PASS` for all checks
 
-## عیب‌یابی
+## Troubleshooting
 
-| نشانه | علت | راه‌حل |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| `make scan` یا `trivy`: `--skip-db-update cannot be specified on the first run` یا «DB not found» | پایگاه داده‌ی Trivy روی دیسک نیست یا در پوشه‌ی دیگری است | `ls ~/.cache/trivy/db` را ببینید (باید `trivy.db` باشد). پایگاه را با `~/mlops-lab/scripts/install-from-bundle.sh` از بسته‌ی دوره بگذارید، یا اگر پایگاه جای دیگری است `make scan TRIVY_CACHE_DIR=/مسیر/شما`. با اینترنت: `trivy image --download-db-only --db-repository ghcr.io/aquasecurity/trivy-db` |
-| `Error response from daemon: ... port is already allocated` یا `address already in use` برای ۸۰۰۱ | برنامه‌ی دیگر یا container قدیمی `churn-api` پورت ۸۰۰۱ را گرفته | `docker ps -a --filter name=churn-api`؛ اگر خودِ `churn-api` است: `docker rm -f churn-api`. اگر برنامه‌ی دیگری است آن را ببندید |
-| `docker: Error response from daemon: Conflict. The container name "/churn-api" is already in use` | container قبلی هنوز هست (حتی خاموش) | `docker rm -f churn-api` و دوباره `make run-image` |
-| container `unhealthy` است یا `/ready` جواب `503` می‌دهد؛ در `docker logs churn-api` خط `model_load_failed` هست | MLflow خاموش است، یا container روی شبکه‌ی `mlops-lab` نیست، یا آدرس `localhost:5050` داده شده | `curl -s http://localhost:5050/health` باید `OK` باشد؛ بعد `docker rm -f churn-api` و `make run-image` (شبکه و آدرس درست در Makefile است). اگر شبکه‌ی `mlops-lab` وجود ندارد: `cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow` |
-| `/ready` بعد از روشن کردن MLflow هنوز `503` | مدل فقط هنگام روشن شدن container بار می‌شود | `docker rm -f churn-api` و دوباره `make run-image` |
-| `make scan` با `make: *** [scan] Error 1` تمام می‌شود | **این خطا نیست، نتیجه است**: آسیب‌پذیری قابل‌رفع پیدا شد | جدول را بخوانید؛ ستون «Fixed Version» را ببینید و بسته را با `uv lock --upgrade-package ...` به‌روز کنید (گام ۴) |
-| `docker push`: `connection refused` به `localhost:5001` | registry روشن نیست | `docker ps --filter name=kind-registry`؛ اگر نیست `docker start kind-registry` یا دستور `docker run` گام ۵ |
-| `docker run ... --name kind-registry`: `port is already allocated` برای ۵۰۰۱ | برنامه‌ی دیگری، یا یک registry قدیمی، پورت ۵۰۰۱ را گرفته | `docker ps --filter publish=5001` را ببینید؛ اگر از قبل `kind-registry` دارید همان را `docker start` کنید، وگرنه برنامه‌ی دیگر را ببندید |
-| `no space left on device` یا build کند و ناگهان قطع می‌شود | دیسک Docker پر شده؛ این جلسه حدود 5GB فضا لازم دارد | `docker system df` را ببینید. فقط image‌ها و cache **خودتان** را پاک کنید: `docker rmi churn-api:naive` (اگر ساخته‌اید) و `docker builder prune`. از `docker system prune` استفاده نکنید، چون ممکن است چیزهای سایر پروژه‌ها را هم پاک کند |
-| `docker build`: نمی‌تواند بسته دانلود کند (`failed to resolve`, `connection error`, `Failed to fetch`) | اینترنت یا آینه‌ی PyPI در دسترس نیست | شبکه را بررسی کنید؛ در کلاس از مدرس بپرسید آینه‌ی دوره کدام است. image پایه‌ی `ghcr.io/astral-sh/uv:0.12.15` هم باید دانلود یا از بسته‌ی دوره بار شده باشد |
-| `uv lock --upgrade-package ...` خطا می‌دهد یا چیزی را عوض نمی‌کند | به PyPI دسترسی ندارید، یا نسخه‌ی تازه‌ای نیست | شبکه را بررسی کنید؛ اگر نسخه‌ی تازه‌ای نبود `make scan` را ببینید که آیا اصلاً مشکلی باقی است |
-| `Cannot connect to the Docker daemon` | Docker روشن نیست | macOS: Docker Desktop (یا Colima با `colima start`) را روشن کنید. Ubuntu و WSL: `sudo systemctl start docker`؛ دستورها را داخل WSL Ubuntu بزنید، نه PowerShell |
-| `docker build`: `COPY failed ... README.md` یا `src: not found` | در ریشه‌ی پروژه نیستید، یا `.dockerignore` فایلی را که لازم بود حذف کرده | `pwd` باید `~/work/churn-mlops` باشد؛ `.dockerignore` را با نسخه‌ی `$K/dockerignore` مقایسه کنید |
-| `warning: build_system.requires = ["uv-build...` | نسخه‌ی `uv` با ابزار ساخت پروژه فرق دارد | بی‌خطر |
-| `verify.sh s09` در یکی از بررسی‌ها `FAIL` می‌دهد | image، registry، commit یا tag کم است | متن همان خط را بخوانید؛ گام مربوط (۲ تا ۵) را کامل کنید |
-| tag `v0.7.0` روی commit قدیمی است (پیش از merge زده شده) | tag را پیش از `git switch main && git pull` ساخته‌اید | `git tag -d v0.7.0 && git push origin :refs/tags/v0.7.0`، بعد روی `main` به‌روز دوباره tag و push |
+| `make scan` or `trivy`: `--skip-db-update cannot be specified on the first run`, or "DB not found" | The Trivy database is not on disk, or it is in a different folder | Check `ls ~/.cache/trivy/db` (it should contain `trivy.db`). Install the database from the course bundle with `~/mlops-lab/scripts/install-from-bundle.sh`, or, if the database is somewhere else, run `make scan TRIVY_CACHE_DIR=/your/path`. With internet: `trivy image --download-db-only --db-repository ghcr.io/aquasecurity/trivy-db` |
+| `Error response from daemon: ... port is already allocated` or `address already in use` for 8001 | Another program, or an old `churn-api` container, holds port 8001 | `docker ps -a --filter name=churn-api`; if it is `churn-api` itself: `docker rm -f churn-api`. If it is another program, close it |
+| `docker: Error response from daemon: Conflict. The container name "/churn-api" is already in use` | The previous container is still there (even if stopped) | `docker rm -f churn-api`, then `make run-image` again |
+| The container is `unhealthy`, or `/ready` answers `503`; `docker logs churn-api` shows `model_load_failed` | MLflow is stopped, or the container is not on the `mlops-lab` network, or the address `localhost:5050` was used | `curl -s http://localhost:5050/health` must print `OK`; then `docker rm -f churn-api` and `make run-image` (the correct network and address are in the Makefile). If the `mlops-lab` network does not exist: `cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow` |
+| `/ready` is still `503` after you started MLflow | The model is loaded only when the container starts | `docker rm -f churn-api`, then `make run-image` again |
+| `make scan` ends with `make: *** [scan] Error 1` | **This is not an error, it is a result**: a fixable vulnerability was found | Read the table; look at the "Fixed Version" column and upgrade the package with `uv lock --upgrade-package ...` (Step 4) |
+| `docker push`: `connection refused` to `localhost:5001` | The registry is not running | `docker ps --filter name=kind-registry`; if it is missing, run `docker start kind-registry` or the `docker run` command from Step 5 |
+| `docker run ... --name kind-registry`: `port is already allocated` for 5001 | Another program, or an old registry, holds port 5001 | Look at `docker ps --filter publish=5001`; if you already have `kind-registry`, just `docker start` it; otherwise close the other program |
+| `no space left on device`, or the build gets slow and then suddenly stops | The Docker disk is full; this session needs about 5GB of space | Look at `docker system df`. Remove only **your own** images and cache: `docker rmi churn-api:naive` (if you built it) and `docker builder prune`. Do not use `docker system prune`, because it may also delete things that belong to other projects |
+| `docker build`: cannot download packages (`failed to resolve`, `connection error`, `Failed to fetch`) | The internet or the PyPI mirror is not reachable | Check your network; in class, ask the instructor which course mirror to use. The base image `ghcr.io/astral-sh/uv:0.12.15` must also be downloaded, or loaded from the course bundle |
+| `uv lock --upgrade-package ...` fails or changes nothing | You cannot reach PyPI, or there is no newer version | Check your network; if there is no newer version, run `make scan` to see whether any problem is left at all |
+| `Cannot connect to the Docker daemon` | Docker is not running | macOS: start Docker Desktop (or Colima with `colima start`). Ubuntu and WSL: `sudo systemctl start docker`; run the commands inside WSL Ubuntu, not PowerShell |
+| `docker build`: `COPY failed ... README.md` or `src: not found` | You are not in the project root, or `.dockerignore` removed a file that was needed | `pwd` must be `~/work/churn-mlops`; compare your `.dockerignore` with `$K/dockerignore` |
+| `warning: build_system.requires = ["uv-build...` | The `uv` version differs from the project's build tool | Harmless |
+| `verify.sh s09` shows `FAIL` on one of the checks | The image, registry, commit or tag is missing | Read the text of that line; finish the matching step (2 to 5) |
+| The tag `v0.7.0` is on an old commit (it was created before the merge) | You created the tag before `git switch main && git pull` | `git tag -d v0.7.0 && git push origin :refs/tags/v0.7.0`, then tag again on the updated `main` and push |
 
-برای جلسه‌ی بعد registry محلی (`kind-registry`) و image را نگه دارید و `docker compose down -v` نزنید. تکلیف در [HOMEWORK.md](HOMEWORK.md) است.
-
-</div>
+For the next session, keep the local registry (`kind-registry`) and the image, and do not run `docker compose down -v`. The homework is in [HOMEWORK.md](HOMEWORK.md).

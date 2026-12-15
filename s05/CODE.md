@@ -1,45 +1,43 @@
-<div dir="rtl">
+# Session 5 Code Walkthrough
 
-# توضیح کد جلسه‌ی ۵
+In this session, the Session 1 code becomes a three-stage pipeline that DVC runs. The files are: `churn/preprocess.py`, `churn/train.py`, `churn/evaluate.py`, `tests/test_pipeline.py`, `dvc.yaml`, `params.yaml` and `Makefile`. The comments inside the files are short; this file explains everything in more detail.
 
-در این جلسه کد جلسه‌ی ۱ به یک pipeline سه‌مرحله‌ای تبدیل می‌شود که DVC اجرا می‌کند. فایل‌ها: `churn/preprocess.py`، `churn/train.py`، `churn/evaluate.py`، `tests/test_pipeline.py`، `dvc.yaml`، `params.yaml` و `Makefile`. کامنت‌های داخل فایل‌ها انگلیسی‌اند تا ویرایشگر کد درست نشان بدهد؛ توضیح فارسی کامل اینجاست.
+How this fits with other sessions: in Session 1 all the work was inside one `train.py`. Now there are three separate stages, so DVC can cache each stage on its own and run again only the stages that changed. You versioned the raw data with DVC in Session 4. In Session 6, `evaluate.py` is replaced by a version that also logs the result to MLflow.
 
-ارتباط با جلسه‌های دیگر: در جلسه‌ی ۱ همه‌ی کار داخل یک `train.py` بود. حالا سه مرحله جدا شده‌اند تا DVC هر مرحله را مستقل کش کند و فقط مرحله‌های تغییرکرده را دوباره اجرا کند. داده‌ی خام را در جلسه‌ی ۴ با DVC نسخه‌گذاری کردید. در جلسه‌ی ۶ فایل `evaluate.py` با نسخه‌ای عوض می‌شود که نتیجه را در MLflow هم ثبت می‌کند.
+Data flow: the file `data/raw/churn.csv` goes into the preprocess stage, its outputs (`train.csv` and `test.csv`) go into train and evaluate, and at the end `metrics.json` is created.
 
-جریان داده: فایل `data/raw/churn.csv` به مرحله‌ی preprocess می‌رود، خروجی آن (`train.csv` و `test.csv`) به train و evaluate می‌رود، و در پایان `metrics.json` ساخته می‌شود.
+## File `src/churn/preprocess.py`
 
-## فایل `src/churn/preprocess.py`
+**What the file does:** The first stage. It reads the raw data and splits it into a training part (train) and a test part (test).
 
-**کار فایل:** مرحله‌ی اول. داده‌ی خام را می‌خواند و به دو بخش آموزش (train) و آزمون (test) تقسیم می‌کند.
-
-**نحوه‌ی اجرا:**
+**How to run it:**
 
 ```bash
 uv run python -m churn.preprocess
 ```
 
-معمولاً این مرحله را کل pipeline با `make train` اجرا می‌کند.
+Usually the whole pipeline runs this stage for you with `make train`.
 
-**ورودی و خروجی:** ورودی `params.yaml` (کلیدهای `data.raw_path`، `data.test_size`، `data.seed`) و `data/raw/churn.csv` است. خروجی `data/processed/train.csv` و `data/processed/test.csv` است.
+**Input and output:** The input is `params.yaml` (the keys `data.raw_path`, `data.test_size`, `data.seed`) and `data/raw/churn.csv`. The output is `data/processed/train.csv` and `data/processed/test.csv`.
 
-### ثابت‌های `TARGET` و `OUT_DIR`
+### The constants `TARGET` and `OUT_DIR`
 
 ```python
 TARGET = "churn"
 OUT_DIR = pathlib.Path("data/processed")
 ```
 
-نام ستون هدف و پوشه‌ی خروجی این مرحله. مرحله‌های train و evaluate هم این ثابت‌ها را از همین‌جا import می‌کنند تا فقط یک جا تعریف شده باشند. نام پوشه‌ی `data/processed` در `dvc.yaml` (بخش `outs` مرحله‌ی preprocess) هم آمده است.
+The name of the target column and the output folder of this stage. The train and evaluate stages also import these constants from here, so they are defined in only one place. The folder name `data/processed` also appears in `dvc.yaml` (in the `outs` of the preprocess stage).
 
-### تابع `split`
+### The function `split`
 
 ```python
 return train_test_split(df, test_size=test_size, random_state=seed, stratify=df[TARGET])
 ```
 
-یک تقسیم تصادفی ولی تکرارپذیر. گزینه‌ی `stratify` نسبت مشتری‌های رفته و مانده را در train و test یکسان نگه می‌دارد. گزینه‌ی `random_state=seed` تقسیم را تکرارپذیر می‌کند؛ بدون آن هر اجرا فایل‌های متفاوتی می‌سازد و DVC فکر می‌کند داده عوض شده است. چون `split` جدا از `main` نوشته شده، تست‌ها می‌توانند بدون خواندن و نوشتن فایل آن را مستقیم صدا بزنند. اندیس (index) سطرهای اصلی حفظ می‌شود.
+A random but repeatable split. The option `stratify` keeps the ratio of churned and retained customers the same in train and test. The option `random_state=seed` makes the split repeatable; without it every run would create different files, and DVC would think the data changed. Because `split` is written separately from `main`, the tests can call it directly without reading or writing files. The index of the original rows is kept.
 
-### تابع `main`
+### The function `main`
 
 ```python
 OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -47,49 +45,49 @@ train.to_csv(OUT_DIR / "train.csv", index=False)
 test.to_csv(OUT_DIR / "test.csv", index=False)
 ```
 
-گزینه‌ی `parents=True` پوشه‌ی والد را هم در صورت نبودن می‌سازد و `exist_ok=True` اگر پوشه هست خطا نمی‌دهد. گزینه‌ی `index=False` ستون شماره‌ی سطر را در فایل نمی‌نویسد، تا ستون اضافه وارد مدل نشود. همچنین `yaml.safe_load` فایل YAML را به دیکشنری تبدیل می‌کند؛ پس `p["data"]["seed"]` یعنی کلید `seed` داخل بخش `data`.
+The option `parents=True` also creates the parent folder if it is missing, and `exist_ok=True` does not raise an error if the folder already exists. The option `index=False` does not write the row-number column into the file, so that no extra column reaches the model. Also, `yaml.safe_load` turns the YAML file into a dictionary; so `p["data"]["seed"]` means the key `seed` inside the section `data`.
 
-## فایل `src/churn/train.py`
+## File `src/churn/train.py`
 
-**کار فایل:** مرحله‌ی دوم. مدل رگرسیون لجستیک را فقط روی `data/processed/train.csv` آموزش می‌دهد و در `models/model.joblib` ذخیره می‌کند.
+**What the file does:** The second stage. It trains the logistic regression model only on `data/processed/train.csv` and saves it in `models/model.joblib`.
 
-**نحوه‌ی اجرا:**
+**How to run it:**
 
 ```bash
 uv run python -m churn.train
 ```
 
-**ورودی و خروجی:** ورودی `train.csv` (خروجی preprocess) و بخش `train` از `params.yaml` است. خروجی `models/model.joblib` است.
+**Input and output:** The input is `train.csv` (the output of preprocess) and the `train` section of `params.yaml`. The output is `models/model.joblib`.
 
-### تابع `build_model`
+### The function `build_model`
 
 ```python
 return Pipeline([("pre", pre), ("clf", LogisticRegression(C=C, max_iter=max_iter))])
 ```
 
-این همان تابع جلسه‌ی ۱ است، بدون تغییر. مدل یک Pipeline دوگامی است: گام اول ستون‌های عددی را استاندارد و ستون‌های متنی را one-hot می‌کند و گام دوم طبقه‌بند است. چون پیش‌پردازش داخل خود مدل است، در جلسه‌ی ۸ هم موقع پیش‌بینی همان تبدیل‌ها خودکار روی ورودی انجام می‌شوند. گزینه‌ی `handle_unknown="ignore"` باعث می‌شود دسته‌ی دیده‌نشده در آموزش خطا ندهد.
+This is the same function as in Session 1, unchanged. The model is a two-step Pipeline: the first step standardizes the numeric columns and one-hot encodes the text columns, and the second step is the classifier. Because the preprocessing is inside the model itself, in Session 8 the same transformations are applied automatically to the input at prediction time. The option `handle_unknown="ignore"` means a category that was not seen in training does not cause an error.
 
-### تابع `main`
+### The function `main`
 
 ```python
 model = build_model(X, **p["train"]).fit(X, y)
 ```
 
-علامت `**p["train"]` دیکشنری `{"C": ..., "max_iter": ...}` را به آرگومان‌های نام‌دار باز می‌کند. همین بخش در `dvc.yaml` هم به‌عنوان `params` مرحله‌ی train آمده؛ پس تغییر `C` فقط همین مرحله و مرحله‌ی بعد را دوباره اجرا می‌کند. دقت کنید این مرحله فقط `train.csv` را می‌بیند و هیچ‌وقت test را نمی‌خواند.
+The expression `**p["train"]` unpacks the dictionary `{"C": ..., "max_iter": ...}` into named arguments. The same section is also listed in `dvc.yaml` as the `params` of the train stage; so changing `C` runs only this stage and the next one again. Note that this stage sees only `train.csv` and never reads test.
 
-## فایل `src/churn/evaluate.py`
+## File `src/churn/evaluate.py`
 
-**کار فایل:** مرحله‌ی سوم. مدل ذخیره‌شده را روی `test.csv` که مدل هرگز ندیده می‌سنجد و `metrics.json` را می‌نویسد.
+**What the file does:** The third stage. It scores the saved model on `test.csv`, which the model has never seen, and writes `metrics.json`.
 
-**نحوه‌ی اجرا:**
+**How to run it:**
 
 ```bash
 uv run python -m churn.evaluate
 ```
 
-**ورودی و خروجی:** ورودی `models/model.joblib`، `data/processed/test.csv` و کلید `eval.threshold` از `params.yaml` است. خروجی `metrics.json` است.
+**Input and output:** The input is `models/model.joblib`, `data/processed/test.csv` and the key `eval.threshold` from `params.yaml`. The output is `metrics.json`.
 
-### تابع `score`
+### The function `score`
 
 ```python
 proba = model.predict_proba(X)[:, 1]
@@ -99,27 +97,27 @@ return {
 }
 ```
 
-دو معیار می‌دهیم چون هر کدام چیز دیگری می‌گوید. `roc_auc` با خود احتمال‌ها کار می‌کند و توان جدا کردن مشتری رفته از مانده را نشان می‌دهد. `f1` پیش‌بینی قطعی ۰/۱ می‌خواهد، پس احتمال با آستانه (threshold) مقایسه می‌شود. عبارت `[:, 1]` یعنی فقط ستون دوم، یعنی احتمال کلاس ۱ (مشتری می‌رود). همین تابع در جلسه‌ی ۶ بدون تغییر در نسخه‌ی جدید `evaluate.py` می‌ماند.
+We report two metrics because each one tells something different. `roc_auc` works with the probabilities themselves and shows how well the model separates churned customers from retained ones. `f1` needs a hard 0/1 prediction, so the probability is compared with the threshold. The expression `[:, 1]` means only the second column, that is, the probability of class 1 (the customer churns). In Session 6 this same function stays unchanged in the new version of `evaluate.py`.
 
-### تابع `main`
+### The function `main`
 
 ```python
 pathlib.Path("metrics.json").write_text(json.dumps(metrics, indent=2))
 ```
 
-عدد `indent=2` فایل JSON را خوانا می‌کند و diff آن در git قابل فهم می‌شود. این فایل در `dvc.yaml` با `cache: false` تعریف شده تا مستقیم در git بماند.
+The value `indent=2` makes the JSON file readable, so its diff in git is easy to understand. This file is defined in `dvc.yaml` with `cache: false`, so it stays directly in git.
 
-## فایل `tests/test_pipeline.py`
+## File `tests/test_pipeline.py`
 
-**کار فایل:** منطق سه مرحله را بدون اجرای DVC و بدون خواندن یا نوشتن فایل می‌سنجد، فقط با داده‌ی مصنوعی کوچک در حافظه.
+**What the file does:** It checks the logic of the three stages without running DVC and without reading or writing files, using only a small synthetic dataset in memory.
 
-**نحوه‌ی اجرا:**
+**How to run it:**
 
 ```bash
 make test
 ```
 
-### تست `test_split_sizes_and_no_overlap`
+### Test `test_split_sizes_and_no_overlap`
 
 ```python
 train, test = split(df, test_size=0.2, seed=42)
@@ -128,9 +126,9 @@ assert len(test) == 100
 assert set(train.index).isdisjoint(test.index)
 ```
 
-اگر یک سطر هم در train و هم در test باشد (نشت داده یا data leakage)، مدل روی چیزی که قبلاً دیده امتحان می‌شود و عدد ارزیابی خوش‌بینانه و دروغ است. تابع `isdisjoint` یعنی دو مجموعه هیچ عضو مشترکی ندارند. چون `split` اندیس سطرهای اصلی را نگه می‌دارد، با مقایسه‌ی اندیس‌ها هم‌پوشانی پیدا می‌شود.
+If one row is in both train and test (data leakage), the model is tested on something it has already seen, and the evaluation number is optimistic and false. The function `isdisjoint` means the two sets have no common member. Because `split` keeps the index of the original rows, comparing the indexes finds any overlap.
 
-### تست `test_split_is_reproducible`
+### Test `test_split_is_reproducible`
 
 ```python
 a, _ = split(df, 0.2, 42)
@@ -138,9 +136,9 @@ b, _ = split(df, 0.2, 42)
 assert a.index.tolist() == b.index.tolist()
 ```
 
-اگر تقسیم تکرارپذیر نباشد، هر بار `dvc repro` فایل‌های متفاوت می‌سازد و نتیجه‌ها قابل مقایسه نیستند. علامت `_` یعنی بخش test را لازم نداریم.
+If the split is not repeatable, every `dvc repro` creates different files and the results cannot be compared. The sign `_` means we do not need the test part.
 
-### تست `test_evaluate_returns_metric_keys`
+### Test `test_evaluate_returns_metric_keys`
 
 ```python
 metrics = score(model, test, threshold=0.5)
@@ -148,11 +146,11 @@ assert set(metrics) == {"roc_auc", "f1"}
 assert 0 <= metrics["roc_auc"] <= 1
 ```
 
-این تست کل مسیر کوچک آموزش و ارزیابی را اجرا می‌کند. اگر کسی نام کلید metric را عوض کند، `dvc metrics show` و MLflow (جلسه‌ی ۶) خراب می‌شوند؛ این تست زود نشان می‌دهد. عبارت `0 <= x <= 1` در پایتون یعنی هم `0 <= x` و هم `x <= 1`.
+This test runs the whole small training and evaluation path. If someone changes the name of a metric key, `dvc metrics show` and MLflow (Session 6) break; this test shows it early. The expression `0 <= x <= 1` in Python means both `0 <= x` and `x <= 1`.
 
-## فایل `dvc.yaml`
+## File `dvc.yaml`
 
-**کار فایل:** گراف مرحله‌ها را تعریف می‌کند. هر مرحله فرمان، ورودی‌ها (`deps` و `params`) و خروجی‌ها (`outs`) دارد. فرمان `dvc repro` فقط مرحله‌هایی را اجرا می‌کند که ورودی‌شان نسبت به `dvc.lock` عوض شده باشد.
+**What the file does:** It defines the graph of the stages. Each stage has a command, inputs (`deps` and `params`) and outputs (`outs`). The command `dvc repro` runs only the stages whose inputs changed compared with `dvc.lock`.
 
 ```yaml
 preprocess:
@@ -167,7 +165,7 @@ preprocess:
     - data/processed
 ```
 
-بخش `cmd` فرمانی است که DVC اجرا می‌کند. بخش `deps` فایل‌هایی است که اگر محتوایشان (hash) عوض شود، مرحله باید دوباره اجرا شود. بخش `params` فقط همین کلیدهای `params.yaml` را دنبال می‌کند؛ پس تغییر `C` این مرحله را اجرا نمی‌کند. بخش `outs` خروجی‌هایی است که DVC کش می‌کند و از git بیرون نگه می‌دارد (در `.gitignore` می‌آیند).
+The `cmd` section is the command that DVC runs. The `deps` section lists files that make the stage run again if their content (hash) changes. The `params` section follows only these keys of `params.yaml`; so changing `C` does not run this stage. The `outs` section lists outputs that DVC caches and keeps out of git (they are added to `.gitignore`).
 
 ```yaml
 train:
@@ -179,7 +177,7 @@ train:
     - train
 ```
 
-خروجی `train.csv` مرحله‌ی قبل، ورودی این مرحله است؛ به همین دلیل DVC ترتیب اجرا را خودش می‌فهمد. نام بخش بدون کلید (`train`) یعنی کل بخش را دنبال کن، هم `C` و هم `max_iter` را.
+The output `train.csv` of the previous stage is the input of this stage; for this reason DVC works out the run order by itself. The section name without a key (`train`) means follow the whole section, both `C` and `max_iter`.
 
 ```yaml
 metrics:
@@ -187,9 +185,9 @@ metrics:
       cache: false
 ```
 
-بخش `metrics` فایل عددهای ارزیابی است که با `dvc metrics show` و `dvc metrics diff` دیده می‌شود. گزینه‌ی `cache: false` یعنی DVC آن را کش نکند و مستقیم در git بماند، چون فایل کوچک و متنی است و می‌خواهیم diff آن در git دیده شود.
+The `metrics` section is the file of evaluation numbers, which you can view with `dvc metrics show` and `dvc metrics diff`. The option `cache: false` means DVC does not cache it and it stays directly in git, because the file is small and text-based, and we want to see its diff in git.
 
-## فایل `params.yaml`
+## File `params.yaml`
 
 ```yaml
 train:
@@ -197,21 +195,19 @@ train:
   C: 1.0
 ```
 
-همه‌ی پارامترها یک‌جا هستند، با همان ساختار جلسه‌ی ۱ اما حالا در ریشه‌ی پروژه (نه در `configs/`). بخش `data` شامل مسیر داده، سهم آزمون و seed، بخش `train` شامل `C` و `max_iter`، و بخش `eval` شامل `threshold` است. DVC کلیدهای مرحله‌ها را از همین فایل می‌خواند.
+All the parameters are in one place, with the same structure as in Session 1 but now in the project root (not in `configs/`). The `data` section contains the data path, the test share and the seed; the `train` section contains `C` and `max_iter`; and the `eval` section contains `threshold`. DVC reads the keys of the stages from this file.
 
-## فایل `Makefile`
+## File `Makefile`
 
 ```makefile
 train:
 	uv run dvc repro
 ```
 
-هدف `train` حالا به DVC سپرده شده است. فقط مرحله‌هایی که ورودی‌شان عوض شده دوباره اجرا می‌شوند و بقیه از کش می‌آیند. هدف `lint` ابتدا `ruff check` (خطاها و سبک) و بعد `ruff format --check` (یکدستی قالب) را اجرا می‌کند و هدف `test` آزمون‌ها را با pytest اجرا می‌کند. یادآوری: خط‌های دستور (recipe) باید با TAB شروع شوند.
+The `train` target is now handed over to DVC. Only the stages whose inputs changed run again, and the rest come from the cache. The `lint` target first runs `ruff check` (errors and style) and then `ruff format --check` (consistent formatting), and the `test` target runs the tests with pytest. Reminder: recipe lines must start with a TAB.
 
-## پرسش‌هایی برای فکر کردن
+## Questions to think about
 
-- اگر فقط `threshold` را در `params.yaml` عوض کنید، کدام مرحله‌ها دوباره اجرا می‌شوند و چرا؟
-- چرا `OUT_DIR` و `TARGET` در `preprocess.py` تعریف شده‌اند و مرحله‌های دیگر آن‌ها را import می‌کنند؟
-- اگر `random_state` را از `split` حذف کنیم، DVC چه رفتاری نشان می‌دهد؟
-
-</div>
+- If you change only `threshold` in `params.yaml`, which stages run again, and why?
+- Why are `OUT_DIR` and `TARGET` defined in `preprocess.py`, and the other stages import them?
+- If we remove `random_state` from `split`, how does DVC behave?

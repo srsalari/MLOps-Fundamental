@@ -1,23 +1,21 @@
-<div dir="rtl">
+# Session 10 Lab — Deploy on a VM with Ansible (Infrastructure as Code)
 
-# آزمایشگاه جلسه‌ی ۱۰ — استقرار روی VM با Ansible (Infrastructure as Code)
+In Session 9 you put the service in an image. But many organizations still run their services on a **virtual machine (VM)** or a normal server, without Kubernetes. In this lab you deploy the same churn service on an Ubuntu VM, the way a real engineer does it: the app runs as a **systemd service** (if it crashes, it comes back by itself), **Nginx** stands in front of it as a reverse proxy, the logs are **rotated**, and the whole job is done not by hand but by an **Ansible playbook**. That means the infrastructure is code in Git (**IaC**), it can be repeated, and running it twice does no harm. At the end you write a `RUNBOOK.md` and practice a real rollback.
 
-در جلسه‌ی ۹ سرویس را در یک image گذاشتید. ولی خیلی از سازمان‌ها هنوز سرویس‌هایشان را روی **ماشین مجازی (VM)** یا سرور معمولی اجرا می‌کنند، بدون Kubernetes. در این آزمایشگاه همان سرویس churn را روی یک VM اوبونتو مستقر می‌کنید، به شکلی که یک مهندس واقعی انجام می‌دهد: برنامه به‌صورت یک **سرویس systemd** اجرا می‌شود (اگر خراب شد خودش دوباره بالا می‌آید)، جلوی آن **Nginx** به‌عنوان reverse proxy می‌ایستد، لاگ‌ها **چرخش (rotate)** می‌شوند، و کل کار نه با دست، بلکه با یک **playbook Ansible** انجام می‌شود. یعنی زیرساخت به‌صورت کد در Git است (**IaC**)، قابل تکرار، و دوبار اجرا کردنش خرابی نمی‌سازد. در پایان یک `RUNBOOK.md` می‌نویسید و یک rollback واقعی را تمرین می‌کنید.
+Approximate time: 75 minutes.
 
-زمان تقریبی: ۷۵ دقیقه.
+An honest note: our "VM" in this lab is actually a **container** that behaves like a VM (Ubuntu 24.04 with systemd and SSH). The reason is that this works the same on macOS, Linux and WSL with only Docker, and nothing extra needs to be installed. You will see the real difference from a VM yourself in Step 2. If you want a real VM, you can use **Multipass** (you meet it in Session 11); the playbook stays the same and only the address in the inventory changes.
 
-یک نکته‌ی صادقانه: «VM» ما در این آزمایشگاه در واقع یک **container** است که مثل VM رفتار می‌کند (اوبونتو ۲۴٫۰۴ با systemd و SSH). دلیلش این است که روی macOS، Linux و WSL فقط با Docker یکسان کار می‌کند و چیز اضافه نصب نمی‌شود. تفاوت واقعی با VM را در گام ۲ خودتان می‌بینید. کسی که بخواهد VM واقعی داشته باشد می‌تواند از **Multipass** استفاده کند (در جلسه‌ی ۱۱ با آن آشنا می‌شوید)؛ playbook همان می‌ماند و فقط آدرس در inventory عوض می‌شود.
+## Before you start
 
-## پیش از شروع
-
-1. پروژه‌ی جلسه‌ی ۹ سالم باشد: `main` شامل tag `v0.7.0` است، مدل `churn` در Registry دارای `@champion` است و سرویس‌های قبلی (SeaweedFS و MLflow) را پاک نکرده‌اید (`docker compose down -v` نزده باشید).
-2. بررسی آمادگی را اجرا کنید:
+1. Your Session 9 project must be in good shape: `main` has the tag `v0.7.0`, the `churn` model has `@champion` in the Registry, and you have not deleted the earlier services (SeaweedFS and MLflow). In other words, you did not run `docker compose down -v`.
+2. Run the readiness check:
 
 ```bash
 ~/mlops-lab/s10/preflight.sh
 ```
 
-اگر خطایی داد، پیام آن راه‌حل را می‌گوید. بعد مخزن دوره را به‌روز کنید و مسیر این پوشه را نگه دارید:
+If it reports an error, the message tells you how to fix it. Then update the course repo and keep the path of this folder in a variable:
 
 ```bash
 git -C ~/mlops-lab pull
@@ -27,56 +25,56 @@ git -C ~/mlops-lab pull
 K=~/mlops-lab/s10
 ```
 
-در این جلسه همه‌ی کار در یک ترمینال انجام می‌شود (به جز لحظه‌هایی که داخل VM هستید و آن را خودتان می‌بینید). اگر ترمینال را بستید، خط `K=...` را دوباره بزنید. دانشجوهای Windows همه‌ی دستورها را داخل WSL Ubuntu اجرا کنند، نه PowerShell؛ Docker هم داخل همان Ubuntu نصب است (جلسه‌ی ۲) و باید روشن باشد. دانشجوهای macOS: Docker Desktop (یا Colima) باید در حال اجرا باشد.
+In this session you do all the work in one terminal (except for the moments when you are inside the VM, which you will notice yourself). If you close the terminal, run the `K=...` line again. Windows users run every command inside Ubuntu (WSL2), not PowerShell; Docker is installed inside that same Ubuntu (Session 2) and must be running. macOS users: Docker Desktop (or Colima) must be running.
 
-## مفهوم‌ها در یک نگاه
+## Concepts at a glance
 
-| واژه | معنی |
+| Term | Meaning |
 | --- | --- |
-| VM (ماشین مجازی) | یک کامپیوتر نرم‌افزاری با سیستم‌عامل و هسته‌ی (kernel) خودش. در بانک‌ها، شرکت‌های بزرگ و سیستم‌های قدیمی هنوز رایج است |
-| container در برابر VM | container هسته را با میزبان شریک است و سبک‌تر است؛ VM هسته‌ی خودش را دارد. «VM» تمرینی ما یک container است |
-| systemd | مدیر سرویس‌های لینوکس: برنامه را روشن می‌کند، بعد از reboot بالا می‌آورد، اگر مُرد دوباره روشن می‌کند |
-| unit | فایل توضیح یک سرویس برای systemd (`churn-api.service`) |
-| reverse proxy | برنامه‌ای (اینجا Nginx) که درخواست‌های بیرون را می‌گیرد و به برنامه‌ی پشتش می‌فرستد؛ API ما فقط به خود VM گوش می‌دهد |
-| log rotation | لاگ را هر روز بایگانی و فشرده می‌کنیم تا دیسک پر نشود (ابزار `logrotate`) |
-| IaC | زیرساخت و تنظیم سرور را به‌صورت فایل متنی در Git نگه می‌داریم، نه با کلیک و دستور پراکنده |
-| Ansible | ابزاری که از طریق SSH روی سرورها کار انجام می‌دهد؛ روی خود سرور برنامه‌ی ویژه نمی‌خواهد (فقط پایتون) |
-| inventory | فهرست سرورهایی که Ansible مدیریت می‌کند (`inventory.ini`) |
-| playbook | فایل YAML که می‌گوید سرور باید چه وضعیتی داشته باشد (`deploy.yml`) |
-| task و module | task یک قدم از playbook است و هر task یک module را صدا می‌زند (مثلاً `apt`، `copy`، `template`) |
-| handler | taskی که فقط وقتی اجرا می‌شود که taskی دیگر چیزی را «تغییر داده» باشد (مثل restart بعد از عوض شدن فایل تنظیم) |
-| template | فایل تنظیم با جاهای خالی (`{{ model_uri }}`) که Ansible پر می‌کند (قالب Jinja2) |
-| idempotency | اجرای دوباره‌ی playbook وقتی چیزی عوض نشده، هیچ تغییری نمی‌دهد (`changed=0`) |
-| `--check` و `--diff` | اجرای آزمایشی: بگو چه چیزی عوض می‌شد و تفاوت فایل‌ها را نشان بده، بدون اینکه واقعاً چیزی عوض شود |
-| Terraform | ابزار IaC برای **ساختن** زیرساخت (خود VM، شبکه، دیسک در ابر). Ansible برای **تنظیم** داخل ماشین است. در این دوره فقط معرفی است و آزمایشگاه ندارد |
-| runbook | سند کوتاه برای کسی که ساعت سه شب پای سرویس می‌نشیند: چطور بررسی کنم، چطور restart کنم، چطور به عقب برگردم، با چه کسی تماس بگیرم |
+| VM (virtual machine) | A software computer with its own operating system and its own kernel. Still common in banks, big companies and older systems |
+| container vs VM | A container shares the kernel with the host and is lighter; a VM has its own kernel. Our practice "VM" is a container |
+| systemd | The Linux service manager: it starts the program, brings it up after a reboot, and starts it again if it dies |
+| unit | The file that describes a service for systemd (`churn-api.service`) |
+| reverse proxy | A program (here Nginx) that receives requests from outside and passes them to the program behind it; our API listens only on the VM itself |
+| log rotation | We archive and compress the log every day so the disk does not fill up (the `logrotate` tool) |
+| IaC | We keep the infrastructure and the server setup as text files in Git, not as scattered clicks and commands |
+| Ansible | A tool that does work on servers over SSH; it needs no special program on the server (only Python) |
+| inventory | The list of servers that Ansible manages (`inventory.ini`) |
+| playbook | A YAML file that says what state the server must be in (`deploy.yml`) |
+| task and module | A task is one step of the playbook, and each task calls a module (for example `apt`, `copy`, `template`) |
+| handler | A task that runs only when another task has "changed" something (like a restart after a config file changes) |
+| template | A config file with blanks (`{{ model_uri }}`) that Ansible fills in (Jinja2 format) |
+| idempotency | Running the playbook again when nothing has changed makes no changes (`changed=0`) |
+| `--check` and `--diff` | A trial run: say what would change and show the file differences, without really changing anything |
+| Terraform | An IaC tool for **creating** infrastructure (the VM itself, the network, the disk in the cloud). Ansible is for **configuring** inside the machine. In this course it is only an introduction and has no lab |
+| runbook | A short document for the person who looks after the service at three in the morning: how do I check it, how do I restart it, how do I go back, who do I call |
 
-## نتیجه‌ی نهایی
+## End result
 
-- یک VM تمرینی (`mlops-vm`) که با `make vm-up` بالا می‌آید و با SSH روی پورت 2223 در دسترس است
-- سرویس `churn-api` روی VM به‌صورت سرویس systemd، با Nginx جلوی آن (روی لپ‌تاپ: `http://localhost:8090`)
-- پوشه‌ی `deploy/` با inventory، playbook و قالب‌ها که با یک دستور (`make deploy`) همه‌چیز را می‌سازد
-- فایل `RUNBOOK.md` در ریشه‌ی پروژه
-- توانایی rollback سریع به نسخه‌ی قبلی مدل (`make rollback VERSION=1`)
-- کد در Git با tag نسخه‌ی `v0.8.0`
+- A practice VM (`mlops-vm`) that starts with `make vm-up` and is reachable over SSH on port 2223
+- The `churn-api` service on the VM as a systemd service, with Nginx in front of it (on your laptop: `http://localhost:8090`)
+- A `deploy/` folder with the inventory, the playbook and the templates, which builds everything with one command (`make deploy`)
+- A `RUNBOOK.md` file in the project root
+- The ability to quickly roll back to the previous model version (`make rollback VERSION=1`)
+- The code in Git with the version tag `v0.8.0`
 
-## فایل‌های این پوشه
+## Files in this folder
 
-| فایل | مقصد در پروژه | کار |
+| File | Destination in project | Purpose |
 | --- | --- | --- |
-| `vm/Dockerfile` | همین‌جا می‌ماند (با `make vm-image` ساخته می‌شود) | ساخت image «VM» تمرینی: اوبونتو ۲۴٫۰۴ با systemd و SSH و Nginx |
-| `deploy/ansible.cfg` | پوشه‌ی `deploy/` در پروژه | تنظیم Ansible: کاربر، کلید SSH، مسیر پایتون |
-| `deploy/inventory.ini` | پوشه‌ی `deploy/` در پروژه | فهرست سرورها (فقط `mlops-vm`) |
-| `deploy/deploy.yml` | پوشه‌ی `deploy/` در پروژه | playbook استقرار |
-| `deploy/templates/*.j2` | پوشه‌ی `deploy/templates/` در پروژه | چهار قالب: فایل تنظیم، unit سرویس، logrotate، سایت Nginx |
-| `Makefile` | ریشه‌ی پروژه (جای Makefile جلسه‌ی ۹) | هدف‌های تازه‌ی `vm-image`، `vm-up`، `vm-ssh`، `release`، `deploy`، `rollback` |
-| `preflight.sh` | اجرا از همین پوشه | بررسی آمادگی پیش از کلاس |
+| `vm/Dockerfile` | stays here (built with `make vm-image`) | Builds the practice "VM" image: Ubuntu 24.04 with systemd, SSH and Nginx |
+| `deploy/ansible.cfg` | the `deploy/` folder in the project | Ansible settings: user, SSH key, Python path |
+| `deploy/inventory.ini` | the `deploy/` folder in the project | The list of servers (only `mlops-vm`) |
+| `deploy/deploy.yml` | the `deploy/` folder in the project | The deployment playbook |
+| `deploy/templates/*.j2` | the `deploy/templates/` folder in the project | Four templates: the config file, the service unit, logrotate, the Nginx site |
+| `Makefile` | project root (replaces the Session 9 Makefile) | The new targets `vm-image`, `vm-up`, `vm-ssh`, `release`, `deploy`, `rollback` |
+| `preflight.sh` | run from this folder | Readiness check before class |
 
-توضیح خط‌به‌خط فایل‌های این جلسه به فارسی: [CODE.md](CODE.md) (در VS Code با Ctrl+Shift+V یا در GitHub باز کنید).
+Line-by-line explanation of this session's files: [CODE.md](CODE.md) (open it in VS Code with Ctrl+Shift+V, or on GitHub).
 
 ---
 
-## گام ۱ — وضعیت شروع و VM تمرینی (۱۰ دقیقه)
+## Step 1 — Starting state and the practice VM (10 min)
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull
@@ -86,13 +84,13 @@ cd ~/work/churn-mlops && git switch main && git pull
 git describe --tags
 ```
 
-انتظار: `v0.7.0` (اگر تکلیف جلسه‌ی ۹ را merge کرده‌اید چیزی مثل `v0.7.0-2-g1a2b3c4` می‌بینید؛ مشکلی نیست)
+Expected: `v0.7.0` (if you merged the Session 9 homework you see something like `v0.7.0-2-g1a2b3c4`; that is fine)
 
 ```bash
 git switch -c feature/vm-deploy
 ```
 
-سرویس‌های جلسه‌های قبل را روشن کنید. VM ما روی شبکه‌ی `mlops-lab` قرار می‌گیرد و باید MLflow را آنجا ببیند:
+Start the services from earlier sessions. Our VM joins the `mlops-lab` network and must be able to see MLflow there:
 
 ```bash
 cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow
@@ -102,125 +100,125 @@ cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow
 curl -s http://localhost:5050/health
 ```
 
-انتظار: `OK`
+Expected: `OK`
 
 ```bash
 cd ~/work/churn-mlops
 ```
 
-<bdi dir="rtl">Makefile جلسه‌ی ۹ را با Makefile این جلسه عوض کنید (هدف‌های قبلی همه در آن هستند):</bdi>
+Replace the Session 9 Makefile with the Makefile of this session (all the earlier targets are in it):
 
 ```bash
 cp $K/Makefile .
 ```
 
-حالا image «VM» را بسازید. مدرس ممکن است image آماده را در بسته‌ی آفلاین داده باشد؛ در آن صورت این گام را رد کنید و `docker images mlops/practice-vm` را ببینید. اگر نبود:
+Now build the "VM" image. The instructor may have given you the ready-made image in the offline bundle; in that case skip this step and look at `docker images mlops/practice-vm`. If it is not there:
 
 ```bash
 make vm-image
 ```
 
-انتظار: ساخت بین ۵۰ تا ۹۰ ثانیه طول می‌کشد (بسته‌های اوبونتو را از اینترنت می‌گیرد) و بدون خطا تمام می‌شود. اندازه‌ی image را ببینید:
+Expected: the build takes 50 to 90 seconds (it downloads Ubuntu packages from the internet) and ends without errors. Look at the size of the image:
 
 ```bash
 docker images mlops/practice-vm:24.04
 ```
 
-انتظار: یک ردیف برای `mlops/practice-vm` با tag `24.04` و اندازه‌ی حدود 282MB.
+Expected: one row for `mlops/practice-vm` with the tag `24.04` and a size of about 282MB.
 
-حالا VM را روشن کنید:
+Now start the VM:
 
 ```bash
 make vm-up
 ```
 
-انتظار: یک شناسه‌ی بلند (container) چاپ می‌شود و دستور بدون خطا تمام می‌شود. این هدف چند کار می‌کند: container را با گزینه‌ی `--privileged` اجرا می‌کند (systemd به آن نیاز دارد)، یک کلید SSH به نام `~/.ssh/mlops_vm` می‌سازد (فقط بار اول)، کلید عمومی را داخل VM می‌گذارد، و کلید قدیمی VM را از `known_hosts` پاک می‌کند. اگر VM تازه ساخته شده باشد، خطی مثل `# Host [127.0.0.1]:2223 found: line 1` هم ممکن است ببینید؛ عادی است.
+Expected: one long ID (the container) is printed and the command ends without errors. This target does several things: it runs the container with the `--privileged` option (systemd needs it), creates an SSH key named `~/.ssh/mlops_vm` (only the first time), puts the public key inside the VM, and removes the old VM key from `known_hosts`. If the VM is brand new, you may also see a line like `# Host [127.0.0.1]:2223 found: line 1`; that is normal.
 
-چند ثانیه صبر کنید (systemd حدود ۴ ثانیه برای بالا آمدن وقت می‌خواهد) و وارد VM شوید:
+Wait a few seconds (systemd needs about 4 seconds to come up) and log in to the VM:
 
 ```bash
 make vm-ssh
 ```
 
-انتظار: بار اول یک هشدار مثل `Warning: Permanently added '[127.0.0.1]:2223' (ED25519) to the list of known hosts.` و بعد یک prompt مثل `ubuntu@mlops-vm:~$`. **از این لحظه داخل VM هستید.** اگر `Permission denied (publickey)` گرفتید، جدول عیب‌یابی را ببینید.
+Expected: the first time, a warning like `Warning: Permanently added '[127.0.0.1]:2223' (ED25519) to the list of known hosts.` and then a prompt like `ubuntu@mlops-vm:~$`. **From this moment you are inside the VM.** If you got `Permission denied (publickey)`, see the troubleshooting table.
 
-داخل VM این سه دستور را بزنید:
+Inside the VM, run these three commands:
 
 ```bash
 hostname
 ```
 
-انتظار: `mlops-vm`
+Expected: `mlops-vm`
 
 ```bash
 whoami
 ```
 
-انتظار: `ubuntu`
+Expected: `ubuntu`
 
 ```bash
 systemctl is-system-running
 ```
 
-انتظار: `running` (اگر `starting` بود چند ثانیه بعد دوباره بزنید)
+Expected: `running` (if it says `starting`, run it again a few seconds later)
 
-از VM بیرون بیایید:
+Leave the VM:
 
 ```bash
 exit
 ```
 
-حالا prompt دوباره مال لپ‌تاپ شماست. VM در پس‌زمینه روشن می‌ماند.
+Now the prompt is your laptop's again. The VM keeps running in the background.
 
-## گام ۲ — Ansible: inventory و اولین فرمان‌ها (۱۵ دقیقه)
+## Step 2 — Ansible: inventory and the first commands (15 min)
 
-<bdi dir="rtl">Ansible را به‌عنوان کتابخانه‌ی توسعه به پروژه اضافه کنید (روی لپ‌تاپ نصب می‌شود؛ داخل VM چیزی نصب نمی‌شود):</bdi>
+Add Ansible to the project as a development library (it is installed on your laptop; nothing is installed inside the VM):
 
 ```bash
 uv add --dev ansible-core==2.21.4
 ```
 
-انتظار: حدود ۵ ثانیه، و `uv.lock` و `pyproject.toml` عوض می‌شوند.
+Expected: about 5 seconds, and `uv.lock` and `pyproject.toml` change.
 
 ```bash
 uv run ansible --version
 ```
 
-انتظار: خط اول `ansible [core 2.21.4]`
+Expected: the first line is `ansible [core 2.21.4]`
 
-پوشه‌ی `deploy/` را کپی کنید:
+Copy the `deploy/` folder:
 
 ```bash
 cp -r $K/deploy .
 ```
 
-دو فایل کوچک را باز کنید و بخوانید. اولی فهرست سرورهاست:
+Open and read two small files. The first is the list of servers:
 
 ```bash
 cat deploy/inventory.ini
 ```
 
-انتظار: یک گروه `[api]` و یک خط `mlops-vm ansible_host=127.0.0.1 ansible_port=2223`. یعنی «سرور `mlops-vm` در گروه `api` است و از طریق پورت 2223 لپ‌تاپ به آن SSH می‌زنیم».
+Expected: a group `[api]` and a line `mlops-vm ansible_host=127.0.0.1 ansible_port=2223`. It means "the server `mlops-vm` is in the group `api`, and we connect to it with SSH through port 2223 of the laptop".
 
 ```bash
 cat deploy/ansible.cfg
 ```
 
-انتظار: کاربر `ubuntu`، کلید `~/.ssh/mlops_vm` و مسیر پایتون `/usr/bin/python3`. (توضیح در [CODE.md](CODE.md).)
+Expected: the user `ubuntu`, the key `~/.ssh/mlops_vm` and the Python path `/usr/bin/python3`. (Explained in [CODE.md](CODE.md).)
 
-از این به بعد دستورهای Ansible را از داخل پوشه‌ی `deploy` اجرا می‌کنیم، چون `ansible.cfg` را از پوشه‌ی جاری می‌خواند:
+From now on we run the Ansible commands from inside the `deploy` folder, because Ansible reads `ansible.cfg` from the current folder:
 
 ```bash
 cd deploy
 ```
 
-اولین فرمان **ad-hoc**: «آیا می‌توانی به همه‌ی سرورها وصل شوی؟»
+The first **ad-hoc** command: "can you connect to all the servers?"
 
 ```bash
 uv run ansible all -m ping
 ```
 
-انتظار:
+Expected:
 
 ```
 mlops-vm | SUCCESS => {
@@ -229,30 +227,30 @@ mlops-vm | SUCCESS => {
 }
 ```
 
-این `ping` از نوع ICMP نیست؛ module است و یعنی «SSH کار کرد و پایتون روی سرور هست».
+This `ping` is not the ICMP kind; it is a module, and it means "SSH worked and Python is on the server".
 
-یک دستور روی گروه `api` اجرا کنید:
+Run one command on the `api` group:
 
 ```bash
 uv run ansible api -a "uptime"
 ```
 
-انتظار (اعداد شما فرق دارند):
+Expected (your numbers differ):
 
 ```
 mlops-vm | CHANGED | rc=0 >>
  14:52:02 up 1 day, 12:01,  0 user,  load average: 0.23, 0.49, 0.42
 ```
 
-**به عدد uptime دقت کنید.** در نمونه‌ی ما «بیش از یک روز» بود، در حالی که VM همین الان ساخته شده! دلیل: این VM یک container است و **هسته را با میزبان شریک است**؛ `uptime` زمان روشن بودن Docker host را نشان می‌دهد، نه خود VM. در یک VM واقعی (Multipass یا VirtualBox) عدد چند دقیقه می‌بود. این یکی از تفاوت‌های container و VM است. برای کار ما (systemd، SSH، Nginx، Ansible) فرقی نمی‌کند.
+**Look at the uptime number.** In our example it was "more than a day", even though the VM was just created! The reason: this VM is a container and it **shares the kernel with the host**; `uptime` shows how long the Docker host has been running, not the VM itself. On a real VM (Multipass or VirtualBox) the number would be a few minutes. This is one of the differences between a container and a VM. For our work (systemd, SSH, Nginx, Ansible) it makes no difference.
 
-ساختار inventory را ببینید:
+Look at the structure of the inventory:
 
 ```bash
 uv run ansible-inventory --graph
 ```
 
-انتظار:
+Expected:
 
 ```
 @all:
@@ -261,151 +259,151 @@ uv run ansible-inventory --graph
   |  |--mlops-vm
 ```
 
-حالا playbook را بدون اجرا بررسی کنید. اول درستی نوشتار YAML:
+Now check the playbook without running it. First, check that the YAML is valid:
 
 ```bash
 uv run ansible-playbook deploy.yml --syntax-check
 ```
 
-انتظار: `playbook: deploy.yml`
+Expected: `playbook: deploy.yml`
 
 ```bash
 uv run ansible-playbook deploy.yml --list-tasks
 ```
 
-انتظار: عنوان `play #1 (api): Deploy the churn API` و زیر آن فهرست ۱۶ task. این فهرست «نقشه‌ی» کار است؛ هنوز چیزی روی VM تغییر نکرده.
+Expected: the title `play #1 (api): Deploy the churn API` and under it a list of 16 tasks. This list is the "map" of the work; nothing on the VM has changed yet.
 
-به ریشه‌ی پروژه برگردید:
+Go back to the project root:
 
 ```bash
 cd ..
 ```
 
-## گام ۳ — اولین استقرار (۲۰ دقیقه)
+## Step 3 — The first deployment (20 min)
 
-### <bdi dir="rtl">playbook چه می‌کند؟</bdi>
+### What does the playbook do?
 
-فایل `deploy/deploy.yml` به ترتیب این کارها را روی VM می‌کند (توضیح کامل هر task در [CODE.md](CODE.md)):
+The file `deploy/deploy.yml` does these things on the VM, in order (every task is explained fully in [CODE.md](CODE.md)):
 
-| مرحله | کار |
+| Stage | What it does |
 | --- | --- |
-| بسته‌ها | مطمئن می‌شود `python3-venv`، `nginx` و `logrotate` نصب‌اند |
-| کاربر و پوشه‌ها | کاربر سیستمی `churn` (بدون shell ورود) و پوشه‌های `/opt/churn-api`، `/var/log/churn-api`، `/etc/churn-api` |
-| کتابخانه‌ها | فایل `requirements.txt` را کپی و در یک virtualenv روی VM نصب می‌کند |
-| برنامه | فایل wheel برنامه را کپی و نصب می‌کند (فقط اگر عوض شده باشد) |
-| تنظیم‌ها | چهار قالب را پر می‌کند: فایل تنظیم (آدرس MLflow و مدل)، unit سرویس systemd، logrotate، سایت Nginx |
-| سرویس‌ها | `churn-api` و `nginx` را فعال (`enabled`) و روشن (`started`) می‌کند |
-| handlerها | اگر تنظیمی عوض شده باشد، `churn-api` را restart و Nginx را reload می‌کند |
-| آخر کار | تا ۲۰ بار هر ۳ ثانیه `http://127.0.0.1/ready` را از داخل VM صدا می‌زند تا جواب ۲۰۰ بگیرد |
+| Packages | Makes sure `python3-venv`, `nginx` and `logrotate` are installed |
+| User and folders | A system user `churn` (with no login shell) and the folders `/opt/churn-api`, `/var/log/churn-api`, `/etc/churn-api` |
+| Libraries | Copies the `requirements.txt` file and installs it into a virtualenv on the VM |
+| Application | Copies and installs the wheel file of the application (only if it changed) |
+| Settings | Fills in four templates: the config file (MLflow address and model), the systemd service unit, logrotate, the Nginx site |
+| Services | Enables (`enabled`) and starts (`started`) `churn-api` and `nginx` |
+| Handlers | If a setting changed, restarts `churn-api` and reloads Nginx |
+| At the end | Calls `http://127.0.0.1/ready` from inside the VM, up to 20 times every 3 seconds, until it gets a 200 answer |
 
-دو فایل `dist/` و `deploy/requirements.txt` را `make release` می‌سازد و نباید وارد Git شوند. به `.gitignore` اضافه کنید:
+The `dist/` folder and `deploy/requirements.txt` are created by `make release` and must not go into Git. Add them to `.gitignore`:
 
 ```bash
 printf 'dist/\ndeploy/requirements.txt\n' >> .gitignore
 ```
 
-حالا همه‌چیز را با یک دستور مستقر کنید:
+Now deploy everything with one command:
 
 ```bash
 make deploy
 ```
 
-این هدف اول `make release` را می‌زند (ساخت wheel برنامه با `uv build` و فهرست قفل‌شده‌ی کتابخانه‌ها با `uv export`)، بعد playbook را اجرا می‌کند.
+This target first runs `make release` (it builds the wheel of the application with `uv build` and the locked list of libraries with `uv export`), and then runs the playbook.
 
-انتظار: **بار اول حدود ۲ دقیقه و ۱۰ تا ۲۵ ثانیه طول می‌کشد**، چون task نصب کتابخانه‌ها حدود ۹۰ بسته را از PyPI **داخل VM** دانلود می‌کند؛ پس VM باید اینترنت (یا آینه‌ی PyPI دوره) داشته باشد. صبور باشید. اول `make release` چاپ می‌کند:
+Expected: **the first time it takes about 2 minutes and 10 to 25 seconds**, because the library-install task downloads about 90 packages from PyPI **inside the VM**; so the VM needs internet (or the course PyPI mirror). Be patient. First `make release` prints:
 
 ```
 Successfully built dist/churn-0.1.0-py3-none-any.whl
 ```
 
-(هشدار `build_system.requires = ["uv-build...` بی‌خطر است.) بعد task‌ها یکی‌یکی می‌آیند. در بار اول بیشترشان `changed` هستند. یک نکته‌ی مهم: در آخر یک خط قرمز مثل این می‌بینید و **خطا نیست**:
+(The warning `build_system.requires = ["uv-build...` is harmless.) Then the tasks come one by one. The first time, most of them are `changed`. One important note: near the end you see a red line like this, and it is **not an error**:
 
 ```
 FAILED - RETRYING: [mlops-vm]: The API is ready behind Nginx (19 retries left).
 ```
 
-یعنی API هنوز مدل را بار می‌کرد و Ansible ۳ ثانیه صبر کرد و دوباره پرسید. بعد از آن `ok` می‌آید و خط debug:
+It means the API was still loading the model, so Ansible waited 3 seconds and asked again. After that `ok` comes, and the debug line:
 
 ```
 "msg": "ready: {'status': 'ready', 'model_version': '2'}"
 ```
 
-(شماره‌ی `model_version` همان نسخه‌ی `@champion` شماست.) و در پایان **خلاصه‌ی اجرا**:
+(Your `model_version` is the version of your own `@champion`.) And at the end the **run summary**:
 
 ```
 PLAY RECAP *********************************************************************
 mlops-vm : ok=19 changed=15 unreachable=0 failed=0 skipped=0 rescued=0 ignored=0
 ```
 
-عدد `failed=0` مهم‌ترین چیز است. `changed=15` یعنی ۱۵ task چیزی را تغییر دادند.
+The number `failed=0` is the most important thing. `changed=15` means 15 tasks changed something.
 
-حالا از لپ‌تاپ، از بیرون VM (پورت 8090 که به پورت ۸۰ داخل VM یعنی Nginx می‌رسد) سرویس را صدا بزنید:
+Now, from your laptop, call the service from outside the VM (port 8090, which reaches port 80 inside the VM, that is Nginx):
 
 ```bash
 curl -s localhost:8090/health
 ```
 
-انتظار: `{"status":"ok"}`
+Expected: `{"status":"ok"}`
 
 ```bash
 curl -s localhost:8090/ready
 ```
 
-انتظار (شماره‌ی نسخه در سیستم شما فرق دارد): `{"status":"ready","model_version":"2"}`
+Expected (the version number differs on your machine): `{"status":"ready","model_version":"2"}`
 
 ```bash
 curl -s -X POST localhost:8090/predict -H 'Content-Type: application/json' -d @examples/customer.json
 ```
 
-انتظار:
+Expected:
 
 ```
 {"churn_probability":0.9032,"churn":true,"threshold":0.5,"model_version":"2"}
 ```
 
-همان عدد ۰٫۹۰۳۲ جلسه‌های ۸ و ۹. حالا ثابت کنیم جواب را Nginx می‌دهد، نه خود uvicorn:
+The same number, 0.9032, from Sessions 8 and 9. Now let us prove that Nginx gives the answer, not uvicorn itself:
 
 ```bash
 curl -sI localhost:8090/health | grep -i server
 ```
 
-انتظار: `Server: nginx/1.24.0 (Ubuntu)`
+Expected: `Server: nginx/1.24.0 (Ubuntu)`
 
-پس مسیر درخواست این است: لپ‌تاپ (پورت 8090) به Docker به Nginx روی پورت ۸۰ به uvicorn روی `127.0.0.1:8000` داخل VM. پورت ۸۰۰۰ از بیرون VM اصلاً دیده نمی‌شود، و این عمدی است.
+So the path of a request is: laptop (port 8090) to Docker to Nginx on port 80 to uvicorn on `127.0.0.1:8000` inside the VM. Port 8000 is not visible from outside the VM at all, and that is on purpose.
 
-## گام ۴ — idempotency و Runbook (۱۵ دقیقه)
+## Step 4 — Idempotency and the Runbook (15 min)
 
-### اجرای دوباره
+### Run it again
 
-همان دستور را دوباره بزنید و چیزی را عوض نکرده‌اید:
+Run the same command again, without changing anything:
 
 ```bash
 make deploy
 ```
 
-انتظار: این بار فقط حدود ۱۲ ثانیه طول می‌کشد و خلاصه چیزی مثل این است:
+Expected: this time it takes only about 12 seconds, and the summary is something like this:
 
 ```
 mlops-vm : ok=16 changed=0 unreachable=0 failed=0 skipped=1 rescued=0 ignored=0
 ```
 
-<bdi dir="rtl">`changed=0` یعنی **idempotent**: Ansible وضعیت را بررسی کرد، دید همه‌چیز همان است که باید، و دست نزد. (`skipped=1` همان task نصب wheel است که چون wheel عوض نشده رد شد.) همین خاصیت باعث می‌شود بدون ترس هر وقت خواستید playbook را اجرا کنید.</bdi>
+`changed=0` means **idempotent**: Ansible checked the state, saw that everything is already as it should be, and touched nothing. (`skipped=1` is the wheel-install task, which was skipped because the wheel did not change.) This property is why you can run the playbook any time without fear.
 
-### کارهای روزمره‌ی یک اپراتور
+### Everyday jobs of an operator
 
-وارد VM شوید:
+Log in to the VM:
 
 ```bash
 make vm-ssh
 ```
 
-از اینجا تا `exit` داخل VM هستید. وضعیت سرویس:
+From here until `exit` you are inside the VM. The service status:
 
 ```bash
 systemctl status churn-api --no-pager
 ```
 
-انتظار (زمان و شماره‌ی PID فرق دارند):
+Expected (the time and the PID differ):
 
 ```
 ● churn-api.service - Churn prediction API (uvicorn)
@@ -419,27 +417,27 @@ systemctl status churn-api --no-pager
              └─1073 /opt/churn-api/venv/bin/python3 /opt/churn-api/venv/bin/uvicorn churn.api:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-دو واژه‌ی مهم: `enabled` یعنی بعد از reboot خودش بالا می‌آید، و `active (running)` یعنی همین الان در حال اجراست.
+Two important words: `enabled` means it starts by itself after a reboot, and `active (running)` means it is running right now.
 
 ```bash
 systemctl is-active churn-api nginx
 ```
 
-انتظار: دو خط `active` (یکی برای هر سرویس)
+Expected: two `active` lines (one for each service)
 
-لاگ systemd:
+The systemd log:
 
 ```bash
 journalctl -u churn-api --no-pager -n 5
 ```
 
-انتظار (پنج خط آخر؛ اینجا فقط خطوط خود systemd هست، مثل `Started churn-api.service - Churn prediction API (uvicorn).`). لاگ خود برنامه جای دیگری است:
+Expected (the last five lines; here you only see systemd's own lines, like `Started churn-api.service - Churn prediction API (uvicorn).`). The application's own log is somewhere else:
 
 ```bash
 sudo tail -n 4 /var/log/churn-api/api.log
 ```
 
-انتظار (چهار خط آخر؛ زمان‌ها و `run_id` فرق دارند). مثل این‌ها:
+Expected (the last four lines; the times and the `run_id` differ). Something like these:
 
 ```
 {"ts": "2026-10-23 14:42:43,615", "level": "INFO", "event": "model_loaded", "uri": "models:/churn@champion", "name": "churn", "version": "2", "run_id": "e2838a552ddc4327a27997abaae43deb", "seconds": 0.53}
@@ -448,89 +446,89 @@ INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
 {"ts": "...", "level": "INFO", "event": "request", "method": "GET", "path": "/ready", "status": 200, "ms": 1.0}
 ```
 
-دلیل اینکه لاگ برنامه در `journalctl` نیست: در unit نوشته‌ایم `StandardOutput=append:/var/log/churn-api/api.log`، یعنی خروجی را مستقیم به فایل بفرست.
+The reason the application log is not in `journalctl`: in the unit we wrote `StandardOutput=append:/var/log/churn-api/api.log`, which means "send the output straight to the file".
 
-لاگ دسترسی Nginx (هر درخواست یک خط):
+The Nginx access log (one line per request):
 
 ```bash
 sudo tail -n 2 /var/log/nginx/churn-api.access.log
 ```
 
-انتظار (نمونه): خط‌هایی مثل `"GET /ready HTTP/1.1" 200 38`. اگر روی یک VM تازه نگاه کنید ممکن است یک خط با کد `502` بالای کد `200` هم ببینید: وقتی Ansible هنوز API بالا نیامده بود پرسید.
+Expected (example): lines like `"GET /ready HTTP/1.1" 200 38`. On a brand-new VM you may also see a line with code `502` above the `200`: that happened when Ansible asked before the API was up.
 
-فایل تنظیم سرویس را ببینید (مالک root، گروه churn، و فقط خواندنی برای بقیه):
+Look at the service's config file (owner root, group churn, and read-only for others):
 
 ```bash
 ls -l /etc/churn-api/churn-api.env
 ```
 
-انتظار: `-rw-r----- 1 root churn 255 ...` (روز و ساعت فرق دارد)
+Expected: `-rw-r----- 1 root churn 255 ...` (the day and time differ)
 
-### <bdi dir="rtl">restart و ۵۰۲ کوتاه</bdi>
+### Restart and the short 502
 
 ```bash
 sudo systemctl restart churn-api
 ```
 
-بلافاصله بعد از آن کد پاسخ را ببینید (قبل از اینکه چند ثانیه بگذرد):
+Right after it, look at the response code (before a few seconds pass):
 
 ```bash
 curl -s -o /dev/null -w "%{http_code}\n" localhost/ready
 ```
 
-انتظار: احتمالاً `502`. یعنی Nginx زنده است ولی برنامه‌ی پشتش هنوز بالا نیامده. بعد از حدود ۳ ثانیه دوباره بزنید:
+Expected: probably `502`. It means Nginx is alive but the program behind it is not up yet. After about 3 seconds, run it again:
 
 ```bash
 curl -s -o /dev/null -w "%{http_code}\n" localhost/ready
 ```
 
-انتظار: `200`. این ۵۰۲ کوتاه بعد از هر restart **عادی است**؛ فقط اگر بیشتر از چند ثانیه ماند به لاگ نگاه کنید.
+Expected: `200`. This short 502 after every restart is **normal**; only look at the log if it lasts more than a few seconds.
 
-### خراب شدن ناگهانی (crash test)
+### A sudden crash (crash test)
 
-حالا برنامه را با زور بکشیم (`kill -9`) و ببینیم systemd چه می‌کند:
+Now let us kill the program by force (`kill -9`) and see what systemd does:
 
 ```bash
 sudo kill -9 $(systemctl show churn-api -p MainPID --value)
 ```
 
-بلافاصله:
+Right away:
 
 ```bash
 systemctl is-active churn-api
 ```
 
-انتظار: `activating` (یعنی systemd می‌خواهد دوباره بالا بیاورد؛ به خاطر `Restart=on-failure` و `RestartSec=3`)
+Expected: `activating` (it means systemd wants to bring it up again; this is because of `Restart=on-failure` and `RestartSec=3`)
 
 ```bash
 systemctl show churn-api -p NRestarts
 ```
 
-انتظار: `NRestarts=1`. اگر خیلی سریع زدید و هنوز `NRestarts=0` دیدید، چند ثانیه صبر کنید و دوباره بزنید (systemd پس از ۳ ثانیه، `RestartSec=3`، دوباره روشن می‌کند). حدود ۵ ثانیه بعد دوباره `curl -s localhost/ready` بزنید؛ باید `{"status":"ready",...}` بدهد. سرویس خودش را درمان کرد، بدون دخالت شما.
+Expected: `NRestarts=1`. If you ran it very fast and still see `NRestarts=0`, wait a few seconds and run it again (systemd starts it again after 3 seconds, `RestartSec=3`). About 5 seconds later run `curl -s localhost/ready` again; it should return `{"status":"ready",...}`. The service healed itself, without any action from you.
 
-### چرخش لاگ
+### Log rotation
 
 ```bash
 sudo logrotate -f /etc/logrotate.d/churn-api
 ```
 
-(`-f` یعنی «همین الان، بدون منتظر ماندن تا فردا».) فایل‌ها را ببینید:
+(`-f` means "right now, do not wait until tomorrow".) Look at the files:
 
 ```bash
 ls -l /var/log/churn-api/
 ```
 
-انتظار: فایل `api.log` با اندازه‌ی **0** بایت و فایل تازه‌ی `api.log.1` که لاگ قبلی را دارد (اندازه‌ی شما فرق دارد؛ در نمونه 1067 بایت بود). فایل `.1` عمداً هنوز فشرده نیست (`delaycompress`)؛ دفعه‌ی بعدی فشرده می‌شود.
+Expected: the file `api.log` with a size of **0** bytes and a new file `api.log.1` that holds the previous log (your size differs; in the example it was 1067 bytes). The `.1` file is deliberately not compressed yet (`delaycompress`); it is compressed the next time.
 
-از VM بیرون بیایید:
+Leave the VM:
 
 ```bash
 exit
 ```
 
-### نوشتن RUNBOOK.md
+### Write RUNBOOK.md
 
-*<bdi dir="rtl">*Runbook** سندی است که اگر شما در دسترس نبودید، همکارتان با آن بتواند سرویس را نگه دارد. در ریشه‌ی پروژه فایل `RUNBOOK.md` را با ویرایشگر بسازید و این اسکلت را در آن بگذارید. جاهای `...` را **خودتان** پر کنید، با همان دستورهایی که همین الان زدید:</bdi>
+A **runbook** is a document that lets your colleague keep the service running when you are not available. In the project root, create the file `RUNBOOK.md` with an editor and put this skeleton in it. Fill in the `...` places **yourself**, using the same commands you just ran:
 
 ```markdown
 # Runbook: churn-api
@@ -567,17 +565,17 @@ exit
 - Escalation: ...
 ```
 
-بخش ۵ را بعد از گام ۵ پر کنید. سند را کوتاه نگه دارید: خواننده‌اش خسته و عجول است.
+Fill in section 5 after Step 5. Keep the document short: its reader is tired and in a hurry.
 
-## گام ۵ — تمرین rollback و پایان (۱۵ دقیقه)
+## Step 5 — Rollback practice and finish (15 min)
 
-سناریو: نسخه‌ی ۲ مدل مشکل دارد و می‌خواهیم **سریع** به نسخه‌ی ۱ برگردیم. اول **اجرای آزمایشی** (dry run): ببینیم Ansible چه چیزی را عوض می‌کرد، بدون اینکه چیزی عوض شود.
+The scenario: version 2 of the model has a problem, and we want to go back to version 1 **quickly**. First a **dry run**: let us see what Ansible would change, without changing anything.
 
 ```bash
 cd deploy && uv run ansible-playbook deploy.yml --check --diff -e model_uri=models:/churn/1
 ```
 
-انتظار: در میان خروجی، تفاوت فایل تنظیم را می‌بینید:
+Expected: in the middle of the output you see the difference in the config file:
 
 ```
 --- before: /etc/churn-api/churn-api.env
@@ -586,29 +584,29 @@ cd deploy && uv run ansible-playbook deploy.yml --check --diff -e model_uri=mode
 +MODEL_URI=models:/churn/1
 ```
 
-و خلاصه چیزی مثل `ok=15 changed=3 ... skipped=3`. این سه `changed`: فایل تنظیم، handler، و یک task نصب کتابخانه‌ها (`Libraries are installed ...`). آن task نصب کتابخانه‌ها در حالت `--check` **همیشه** `changed` نشان می‌دهد؛ این محدودیت خود Ansible است برای pip با فایل requirements (نمی‌تواند بدون نصب بفهمد چیزی لازم است یا نه). تغییر واقعی همان فایل تنظیم است. در این اجرا چیزی روی VM تغییر نکرد.
+and a summary like `ok=15 changed=3 ... skipped=3`. The three `changed` are: the config file, the handler, and one library-install task (`Libraries are installed ...`). That library-install task **always** shows `changed` in `--check` mode; this is a limitation of Ansible itself for pip with a requirements file (it cannot know without installing whether anything is needed). The real change is the config file. In this run, nothing on the VM changed.
 
-به ریشه برگردید:
+Go back to the root:
 
 ```bash
 cd ..
 ```
 
-حالا rollback واقعی:
+Now the real rollback:
 
 ```bash
 make rollback VERSION=1
 ```
 
-انتظار: حدود ۱۵ ثانیه. دو task `changed` می‌شوند: فایل تنظیم و `RUNNING HANDLER [Restart churn-api]`. آخر کار `"msg": "ready: {'status': 'ready', 'model_version': '1'}"` و خلاصه‌ی `ok=17 changed=2 ... failed=0`.
+Expected: about 15 seconds. Two tasks become `changed`: the config file and `RUNNING HANDLER [Restart churn-api]`. At the end: `"msg": "ready: {'status': 'ready', 'model_version': '1'}"` and the summary `ok=17 changed=2 ... failed=0`.
 
 ```bash
 curl -s localhost:8090/ready
 ```
 
-انتظار: `{"status":"ready","model_version":"1"}`
+Expected: `{"status":"ready","model_version":"1"}`
 
-سرویس اکنون نسخه‌ی ۱ را می‌دهد. برای «جلو رفتن» دوباره به `@champion` برگردید (همان `make deploy` معمولی):
+The service now serves version 1. To "roll forward", go back to `@champion` (the normal `make deploy`):
 
 ```bash
 make deploy
@@ -618,15 +616,15 @@ make deploy
 curl -s localhost:8090/ready
 ```
 
-انتظار: `{"status":"ready","model_version":"2"}` (یا هر نسخه‌ای که `@champion` شماست)
+Expected: `{"status":"ready","model_version":"2"}` (or whatever version your `@champion` is)
 
-حالا بخش ۵ فایل `RUNBOOK.md` را پر کنید، بعد commit:
+Now fill in section 5 of the `RUNBOOK.md` file, then commit:
 
 ```bash
 git status --short
 ```
 
-انتظار: `.gitignore`، `Makefile`، `pyproject.toml`، `uv.lock` با `M` و `deploy/` و `RUNBOOK.md` با `??`. (فایل‌های `dist/` و `deploy/requirements.txt` نباید دیده شوند.)
+Expected: `.gitignore`, `Makefile`, `pyproject.toml`, `uv.lock` with `M`, and `deploy/` and `RUNBOOK.md` with `??`. (The `dist/` folder and `deploy/requirements.txt` must not appear.)
 
 ```bash
 git add .gitignore Makefile deploy pyproject.toml uv.lock RUNBOOK.md && git commit -m "feat: deploy to a VM with Ansible (systemd + Nginx)"
@@ -636,13 +634,13 @@ git add .gitignore Makefile deploy pyproject.toml uv.lock RUNBOOK.md && git comm
 git status --short
 ```
 
-انتظار: خالی.
+Expected: empty.
 
 ```bash
 git push -u origin feature/vm-deploy
 ```
 
-در Gitea (`http://localhost:3000`) برای شاخه‌ی `feature/vm-deploy` یک Pull Request بسازید و در توضیح بنویسید:
+In Gitea (`http://localhost:3000`), create a Pull Request for the branch `feature/vm-deploy` and write this in the description:
 
 ```
 Deploy the inference API to a VM with Ansible.
@@ -652,7 +650,7 @@ Makefile: vm-image, vm-up, vm-ssh, release, deploy, rollback.
 RUNBOOK.md: start/stop, health, logs, rollback.
 ```
 
-بازبینی و Merge کنید، بعد:
+Review and merge it, then:
 
 ```bash
 git switch main && git pull
@@ -668,53 +666,51 @@ git push origin v0.8.0
 
 ---
 
-## بررسی پایان کار
+## Final check
 
-<bdi dir="rtl">VM و سرویس باید روشن باشند (`docker ps --filter name=mlops-vm` و `curl -s localhost:8090/ready`). MLflow هم باید روشن باشد. بعد:</bdi>
+The VM and the service must be running (`docker ps --filter name=mlops-vm` and `curl -s localhost:8090/ready`). MLflow must be running too. Then:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s10
 ```
 
-انتظار: همه‌ی خط‌ها `[PASS]` باشند. اگر خطی `[FAIL]` شد، متن آن می‌گوید چه چیزی کم است؛ جدول عیب‌یابی را ببینید. خروجی را همراه با تکلیف برای مدرس بفرستید.
+Expected: every line is `[PASS]`. If a line says `[FAIL]`, its text tells you what is missing; see the troubleshooting table. Send the output to the instructor together with your homework.
 
-## معیار پایان کار
+## Definition of Done
 
-- [ ] شاخه‌ی `feature/vm-deploy` ساخته شد و با Pull Request وارد `main` شد
-- [ ] `make vm-up` اجرا شد و با `make vm-ssh` توانستید وارد VM شوید (`hostname` برابر `mlops-vm`)
-- [ ] `uv run ansible all -m ping` جواب `pong` داد
-- [ ] `make deploy` بار اول بدون خطا تمام شد (`failed=0`) و بار دوم `changed=0` داد
-- [ ] `curl localhost:8090/ready` جواب `ready` داد و هدر `Server` برابر `nginx` بود
-- [ ] می‌توانید توضیح دهید چرا `uptime` در VM ما عدد زمان Docker host را نشان داد
-- [ ] `kill -9` را زدید و دیدید سرویس خودش دوباره بالا آمد
-- [ ] `make rollback VERSION=1` سرویس را روی نسخه‌ی ۱ برد و `make deploy` دوباره روی `@champion` آورد
-- [ ] فایل `RUNBOOK.md` با همه‌ی شش بخش پر شد و commit شد
-- [ ] tag `v0.8.0` روی `main` است و push شده
-- [ ] `~/mlops-lab/scripts/verify.sh s10` همه‌ی بررسی‌ها را `PASS` داد
+- [ ] The branch `feature/vm-deploy` was created and merged into `main` with a Pull Request
+- [ ] You ran `make vm-up` and could log in to the VM with `make vm-ssh` (`hostname` is `mlops-vm`)
+- [ ] `uv run ansible all -m ping` answered `pong`
+- [ ] `make deploy` finished without errors the first time (`failed=0`) and gave `changed=0` the second time
+- [ ] `curl localhost:8090/ready` answered `ready` and the `Server` header was `nginx`
+- [ ] You can explain why `uptime` in our VM showed the time of the Docker host
+- [ ] You ran `kill -9` and saw the service come back up by itself
+- [ ] `make rollback VERSION=1` moved the service to version 1, and `make deploy` brought it back to `@champion`
+- [ ] The `RUNBOOK.md` file was filled in with all six sections and committed
+- [ ] The tag `v0.8.0` is on `main` and pushed
+- [ ] `~/mlops-lab/scripts/verify.sh s10` reported `PASS` for all checks
 
-## عیب‌یابی
+## Troubleshooting
 
-| نشانه | علت | راه‌حل |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| در `make deploy` task نصب کتابخانه‌ها خطای `Failed to import the required Python library (packaging)` می‌دهد | VM از یک image قدیمی ساخته شده که پکیج `python3-packaging` را ندارد | image را دوباره بسازید: `docker rm -f mlops-vm`، بعد `make vm-image` و `make vm-up` و دوباره `make deploy` (`vm/Dockerfile` فعلی این پکیج را دارد) |
-| داخل VM: `systemctl status churn-api` می‌گوید `Failed to connect to bus: No such file or directory` | image قدیمی بدون پکیج `dbus` | همان راه‌حل بالا: image تازه بسازید و VM را دوباره بسازید. (با `sudo` کار می‌کند ولی در VM درست باید بدون `sudo` هم کار کند) |
-| `WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!` یا `Host key verification failed` | VM را دوباره ساخته‌اید و کلید میزبان جدید است | `make vm-up` کلید قدیمی را پاک می‌کند. دستی: `ssh-keygen -R "[127.0.0.1]:2223"` |
-| `docker run`: `port is already allocated` یا `address already in use` برای 2223 یا 8090 | برنامه‌ی دیگری آن پورت را گرفته | `docker ps --filter publish=2223` و `docker ps --filter publish=8090` را ببینید. اگر خودِ `mlops-vm` قدیمی است: `docker rm -f mlops-vm`. اگر برنامه‌ی دیگری است آن را ببندید، یا پورت را بدهید: `make vm-up VM_SSH_PORT=2224 VM_HTTP_PORT=8091` (همان مقدار را برای `deploy` و `vm-ssh` هم بدهید) |
-| `docker: Error response from daemon: Conflict. The container name "/mlops-vm" is already in use` | VM قبلی هنوز هست (حتی خاموش) | `docker rm -f mlops-vm` و دوباره `make vm-up`. **نام کامل** را بنویسید |
-| `Permission denied (publickey)` | کلید داخل VM نرسیده | چهار خط `docker cp ... authorized_keys` و `docker exec ... chown` از هدف `vm-up` را دوباره اجرا کنید؛ ساده‌تر: `docker rm -f mlops-vm` و `make vm-up`. مطمئن شوید فایل `~/.ssh/mlops_vm` و `~/.ssh/mlops_vm.pub` هر دو هستند |
-| `ansible all -m ping`: `UNREACHABLE` و `Connection refused` | VM هنوز بالا نیامده، یا از پوشه‌ی `deploy` اجرا نکرده‌اید (`ansible.cfg` خوانده نمی‌شود) | چند ثانیه صبر کنید؛ `docker ps --filter name=mlops-vm` باید `Up` باشد؛ مطمئن شوید `pwd` به `deploy` ختم می‌شود |
-| `make deploy` در task «The API is ready behind Nginx» بعد از حدود ۱ دقیقه با `Status code was 503` شکست می‌خورد | MLflow خاموش است، یا `mlflow_uri` اشتباه است (داخل VM، `localhost` یعنی خود VM، نه لپ‌تاپ) | `curl -s http://localhost:5050/health` باید `OK` باشد. آدرس داخل شبکه باید `http://mlflow:5000` باشد (مقدار پیش‌فرض). علت دقیق را در لاگ ببینید: `make vm-ssh` و `sudo tail -n 20 /var/log/churn-api/api.log` (دنبال `model_load_failed`). بعد از رفع، دوباره `make deploy` |
-| task نصب کتابخانه‌ها خیلی کند است یا خطای دانلود می‌دهد | VM به اینترنت یا آینه‌ی PyPI دوره دسترسی ندارد | بار اول طبیعی است ۲ دقیقه یا بیشتر طول بکشد. اگر قطع شد، اینترنت میزبان را بررسی کنید؛ در کلاس از مدرس بپرسید آینه‌ی دوره کدام است. دوباره `make deploy` بزنید (ادامه می‌دهد) |
-| بعد از restart یا deploy چند ثانیه `502 Bad Gateway` | Nginx بالاست ولی برنامه هنوز مدل را بار می‌کند | عادی است؛ حدود ۳ ثانیه صبر کنید. اگر بیشتر ماند: `sudo tail -n 20 /var/log/churn-api/api.log` داخل VM |
-| `make rollback` در همان ابتدا درباره‌ی فایل wheel (`dist/churn-*.whl`) خطا می‌دهد | wheel ساخته نشده، چون `rollback` خودش `release` را نمی‌زند | یک بار `make release` (یا `make deploy`) بزنید و دوباره `make rollback VERSION=1` |
-| `make: *** No rule to make target 'vm-up'` | Makefile جلسه‌ی ۹ هنوز جایگزین نشده | در گام ۱ `cp $K/Makefile .` را بزنید |
-| `Cannot connect to the Docker daemon` | Docker روشن نیست | macOS: Docker Desktop (یا `colima start`) را روشن کنید. Ubuntu و WSL: `sudo systemctl start docker` |
-| Windows: دستورها خطای عجیب یا `ssh` پیدا نمی‌شود | از PowerShell استفاده می‌کنید | همه‌ی دستورها را داخل WSL Ubuntu بزنید؛ Docker هم باید داخل همان Ubuntu نصب باشد (جلسه‌ی ۲)، نه Docker Desktop ویندوز با PowerShell |
-| `ansible-playbook`: `command not found` | Ansible به پروژه اضافه نشده، یا بدون `uv run` زده‌اید | در ریشه‌ی پروژه `uv add --dev ansible-core==2.21.4` (گام ۲) و دستورها را با `uv run` بزنید |
-| `warning: build_system.requires = ["uv-build...` | نسخه‌ی `uv` با ابزار ساخت پروژه فرق دارد | بی‌خطر |
-| `verify.sh s10` در یکی از بررسی‌ها `FAIL` می‌دهد | VM یا سرویس خاموش است، یا commit یا tag کم است | متن همان خط را بخوانید؛ `docker ps --filter name=mlops-vm` و `curl -s localhost:8090/ready` را بررسی کنید و گام مربوط را کامل کنید |
-| tag `v0.8.0` روی commit قدیمی است (پیش از merge زده شده) | tag را پیش از `git switch main && git pull` ساخته‌اید | `git tag -d v0.8.0 && git push origin :refs/tags/v0.8.0`، بعد روی `main` به‌روز دوباره tag و push |
+| In `make deploy`, the library-install task fails with `Failed to import the required Python library (packaging)` | The VM was built from an old image that does not have the `python3-packaging` package | Rebuild the image: `docker rm -f mlops-vm`, then `make vm-image`, `make vm-up` and `make deploy` again (the current `vm/Dockerfile` has this package) |
+| Inside the VM: `systemctl status churn-api` says `Failed to connect to bus: No such file or directory` | An old image without the `dbus` package | The same fix as above: build a new image and recreate the VM. (It works with `sudo`, but in a correct VM it should work without `sudo` too) |
+| `WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!` or `Host key verification failed` | You recreated the VM and the host key is new | `make vm-up` removes the old key. By hand: `ssh-keygen -R "[127.0.0.1]:2223"` |
+| `docker run`: `port is already allocated` or `address already in use` for 2223 or 8090 | Another program holds that port | Look at `docker ps --filter publish=2223` and `docker ps --filter publish=8090`. If it is the old `mlops-vm` itself: `docker rm -f mlops-vm`. If it is another program, close it, or give other ports: `make vm-up VM_SSH_PORT=2224 VM_HTTP_PORT=8091` (pass the same values to `deploy` and `vm-ssh` too) |
+| `docker: Error response from daemon: Conflict. The container name "/mlops-vm" is already in use` | The previous VM is still there (even if stopped) | `docker rm -f mlops-vm`, then `make vm-up` again. Write the **full name** |
+| `Permission denied (publickey)` | The key did not reach the VM | Run again the four lines `docker cp ... authorized_keys` and `docker exec ... chown` from the `vm-up` target; simpler: `docker rm -f mlops-vm` and `make vm-up`. Make sure both `~/.ssh/mlops_vm` and `~/.ssh/mlops_vm.pub` exist |
+| `ansible all -m ping`: `UNREACHABLE` and `Connection refused` | The VM is not up yet, or you did not run it from the `deploy` folder (`ansible.cfg` is not read) | Wait a few seconds; `docker ps --filter name=mlops-vm` must show `Up`; make sure `pwd` ends with `deploy` |
+| `make deploy` fails in the task "The API is ready behind Nginx" after about 1 minute with `Status code was 503` | MLflow is stopped, or `mlflow_uri` is wrong (inside the VM, `localhost` means the VM itself, not the laptop) | `curl -s http://localhost:5050/health` must print `OK`. The address inside the network must be `http://mlflow:5000` (the default value). See the exact cause in the log: `make vm-ssh` and `sudo tail -n 20 /var/log/churn-api/api.log` (look for `model_load_failed`). After you fix it, run `make deploy` again |
+| The library-install task is very slow or gives a download error | The VM cannot reach the internet or the course PyPI mirror | The first time, it is normal to take 2 minutes or more. If it stopped, check the host's internet; in class, ask the instructor which course mirror to use. Run `make deploy` again (it continues) |
+| `502 Bad Gateway` for a few seconds after a restart or a deploy | Nginx is up, but the program is still loading the model | Normal; wait about 3 seconds. If it lasts longer: `sudo tail -n 20 /var/log/churn-api/api.log` inside the VM |
+| `make rollback` fails right at the start with an error about the wheel file (`dist/churn-*.whl`) | The wheel was not built, because `rollback` does not run `release` itself | Run `make release` (or `make deploy`) once, then `make rollback VERSION=1` again |
+| `make: *** No rule to make target 'vm-up'` | The Session 9 Makefile was not replaced yet | Run `cp $K/Makefile .` from Step 1 |
+| `Cannot connect to the Docker daemon` | Docker is not running | macOS: start Docker Desktop (or `colima start`). Ubuntu and WSL: `sudo systemctl start docker` |
+| Windows: commands give strange errors or `ssh` is not found | You are using PowerShell | Run every command inside WSL Ubuntu; Docker must also be installed inside that same Ubuntu (Session 2), not Docker Desktop for Windows with PowerShell |
+| `ansible-playbook`: `command not found` | Ansible was not added to the project, or you ran it without `uv run` | In the project root run `uv add --dev ansible-core==2.21.4` (Step 2) and run the commands with `uv run` |
+| `warning: build_system.requires = ["uv-build...` | The `uv` version differs from the project's build tool | Harmless |
+| `verify.sh s10` shows `FAIL` on one of the checks | The VM or the service is stopped, or a commit or tag is missing | Read the text of that line; check `docker ps --filter name=mlops-vm` and `curl -s localhost:8090/ready`, and finish the matching step |
+| The tag `v0.8.0` is on an old commit (it was created before the merge) | You created the tag before `git switch main && git pull` | `git tag -d v0.8.0 && git push origin :refs/tags/v0.8.0`, then tag again on the updated `main` and push |
 
-سرویس‌های آزمایشگاه (SeaweedFS، MLflow، registry محلی) را نگه دارید و `docker compose down -v` نزنید. VM را هم نگه دارید: `docker rm -f mlops-vm` را فقط در پایان دوره یا وقتی مدرس گفت بزنید (حدود 1GB فضا می‌گیرد). تکلیف در [HOMEWORK.md](HOMEWORK.md) است.
-
-</div>
+Keep the lab services (SeaweedFS, MLflow, the local registry) and do not run `docker compose down -v`. Keep the VM too: run `docker rm -f mlops-vm` only at the end of the course or when the instructor says so (it takes about 1GB of space). The homework is in [HOMEWORK.md](HOMEWORK.md).

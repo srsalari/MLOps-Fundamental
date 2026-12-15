@@ -1,8 +1,6 @@
-<div dir="rtl">
+# Session 8 Homework
 
-# تکلیف جلسه‌ی ۸
-
-مهلت: پیش از شروع جلسه‌ی ۹. همه‌ی کارها روی یک شاخه‌ی تازه و با یک Pull Request وارد `main` شوند. بخش ۱ اختیاری است، ولی بخش‌های ۲ و ۳ لازم‌اند.
+Deadline: before Session 9 starts. Do all the work on a new branch and merge it into `main` with one Pull Request. Part 1 is optional, but parts 2 and 3 are required.
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/homework-8
@@ -12,46 +10,46 @@ cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/ho
 set -a; source .env; set +a
 ```
 
-سرور MLflow باید روشن باشد (`curl -s http://localhost:5050/health` جواب `OK` بدهد). برای بخش ۱، اگر الگوی API را انتخاب می‌کنید، `make serve` را در ترمینال دیگر روشن نگه دارید.
+The MLflow server must be running (`curl -s http://localhost:5050/health` must answer `OK`). For part 1, if you choose the API approach, keep `make serve` running in another terminal.
 
-## ۱. اختیاری: الگوی batch inference
+## 1. Optional: the batch inference pattern
 
-<bdi dir="rtl">API برای «یک مشتری در هر درخواست» خوب است. گاهی باید یک فایل بزرگ از مشتری‌ها را یک‌جا امتیاز بدهید (مثلاً هر شب). فایل `scripts/batch_predict.py` را بنویسید که:</bdi>
+An API is good for "one customer per request". Sometimes you must score a big file of customers at once (for example every night). Write the file `scripts/batch_predict.py` so that it:
 
-- یک فایل CSV از مشتری‌ها بخواند (مثلاً `data/processed/test.csv` بدون ستون `churn`)
-- برای هر ردیف احتمال churn را حساب کند
-- نتیجه را در یک CSV تازه بنویسد (ستون‌های ورودی به‌علاوه‌ی `churn_probability` و `churn`)
+- reads a CSV file of customers (for example `data/processed/test.csv` without the `churn` column)
+- calculates the churn probability for every row
+- writes the result to a new CSV (the input columns plus `churn_probability` and `churn`)
 
-دو راه دارید و یکی را انتخاب کنید:
+You have two ways; choose one:
 
-| راه | معنی |
+| Way | Meaning |
 | --- | --- |
-| بار کردن مدل یک‌بار | اسکریپت مثل API مدل `@champion` را یک بار بار می‌کند و همه‌ی ردیف‌ها را با هم پیش‌بینی می‌کند |
-| صدا زدن API | اسکریپت برای هر ردیف (یا دسته‌ای از ردیف‌ها) به `/predict` درخواست می‌فرستد |
+| Load the model once | Like the API, the script loads the `@champion` model once and predicts all rows together |
+| Call the API | The script sends a request to `/predict` for each row (or a group of rows) |
 
-در سه یا چهار جمله بنویسید کدام را انتخاب کردید و چرا. به **latency** (زمان جواب یک درخواست) و **throughput** (تعداد ردیف در ثانیه) فکر کنید و بنویسید چند ردیف را در چه زمانی امتیاز دادید.
+In three or four sentences, write which one you chose and why. Think about **latency** (the time to answer one request) and **throughput** (the number of rows per second), and write how many rows you scored and in how much time.
 
-## ۲. یک آزمون از خودتان
+## 2. A test of your own
 
-به `tests/test_api.py` یک آزمون تازه اضافه کنید. مثال‌ها: یک مقدار مرزی که باید قبول شود و یکی درست بیرون مرز که باید `422` بگیرد (مثلاً مرز `tenure_months` یا `support_calls`)، یا یک مقدار نامعتبر برای `internet_service`. شرط‌ها:
+Add a new test to `tests/test_api.py`. Examples: a boundary value that must be accepted and a value just outside the boundary that must get `422` (for example the boundary of `tenure_months` or `support_calls`), or an invalid value for `internet_service`. Requirements:
 
-- آزمون بدون سرور اجرا شود (مثل آزمون‌های موجود) و برای شما مفهوم باشد.
-- <bdi dir="rtl">`ruff` و `pytest` سبز بمانند.</bdi>
+- The test must run without a server (like the existing tests), and you must understand it.
+- `ruff` and `pytest` must stay green.
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run pytest -q tests/test_api.py
 ```
 
-## ۳. یک پاراگراف
+## 3. One paragraph
 
-در یک پاراگراف کوتاه (پنج تا هشت جمله) بنویسید:
+In one short paragraph (five to eight sentences), write:
 
-- وقتی `@champion` به نسخه‌ی تازه‌ای می‌رود، API که روشن است چه می‌کند و چه باید بشود؟
-- فکر می‌کنید Kubernetes در جلسه‌ی ۱۱ (مثلاً با readiness و rollout) چطور به این مشکل کمک می‌کند؟
+- When `@champion` moves to a new version, what does the running API do, and what should happen instead?
+- How do you think Kubernetes in Session 11 (for example with readiness and rollout) helps with this problem?
 
-برای جواب خود می‌توانید آزمایش گام ۴ را دوباره ببینید، ولی متن باید از خودتان باشد.
+For your answer you may look again at the experiment in Step 4, but the text must be your own.
 
-## ۴. commit و push
+## 4. Commit and push
 
 ```bash
 git add . && git commit -m "test: extra API test and homework 8"
@@ -61,23 +59,21 @@ git add . && git commit -m "test: extra API test and homework 8"
 git push -u origin feature/homework-8
 ```
 
-در Gitea Pull Request بسازید و Merge کنید، بعد:
+Create a Pull Request in Gitea and merge it, then:
 
 ```bash
 git switch main && git pull
 ```
 
-## برای مدرس بفرستید
+## Send to the instructor
 
-1. خروجی این دستور (API باید روشن باشد):
+1. The output of this command (the API must be running):
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s08
 ```
 
-2. نتیجه‌ی `uv run pytest -q tests/test_api.py`
-3. متن آزمونی که نوشتید و یک جمله که چه چیزی را می‌سنجد
-4. پاراگراف بخش ۳
-5. اگر بخش ۱ را انجام دادید: فایل `scripts/batch_predict.py`، چند ردیف اول CSV خروجی، و توضیح انتخاب شما
-
-</div>
+2. The result of `uv run pytest -q tests/test_api.py`
+3. The text of the test you wrote and one sentence about what it checks
+4. The paragraph from part 3
+5. If you did part 1: the file `scripts/batch_predict.py`, the first few rows of the output CSV, and an explanation of your choice

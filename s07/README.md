@@ -1,15 +1,13 @@
-<div dir="rtl">
+# Session 7 Lab — Model Registry and Promotion with an Evaluation Gate
 
-# آزمایشگاه جلسه‌ی ۷ — Model Registry و Promotion با دروازه‌ی ارزیابی
+In this lab you register the models you logged with MLflow in Session 6 in the **Model Registry** under the name `churn`, give the versions aliases (`@challenger` and `@champion`), and use an **evaluation gate** so that only a model that passes the metric thresholds becomes champion. At the end you load the champion model from your laptop with the address `models:/churn@champion`. The FastAPI service in Session 8 loads this same address.
 
-در این آزمایشگاه مدل‌هایی را که در جلسه‌ی ۶ با MLflow ثبت کردید در **Model Registry** با نام `churn` نسخه‌دار می‌کنید، به نسخه‌ها alias می‌دهید (`@challenger` و `@champion`) و با یک **دروازه‌ی ارزیابی** (evaluation gate) فقط مدلی را champion می‌کنید که از آستانه‌ی متریک‌ها رد شود. در پایان مدل champion را با نشانی `models:/churn@champion` از روی لپ‌تاپ بار می‌کنید؛ جلسه‌ی ۸ سرویس FastAPI همین نشانی را بار می‌کند.
+Approximate time: 75 minutes.
 
-زمان تقریبی: ۷۵ دقیقه.
+## Before you start
 
-## پیش از شروع
-
-1. پروژه‌ی جلسه‌ی ۶ سالم باشد: `main` شامل tag `v0.4.0` است و سرور MLflow چهار run در experiment `churn` دارد (`docker compose down -v` نزده باشید).
-2. مخزن دوره را به‌روز کنید و مسیر این پوشه را نگه دارید:
+1. Your Session 6 project must be healthy: `main` contains the tag `v0.4.0`, and the MLflow server has four runs in the `churn` experiment (you must not have run `docker compose down -v`).
+2. Update the course repo and keep the path of this folder in a variable:
 
 ```bash
 git -C ~/mlops-lab pull
@@ -19,7 +17,7 @@ git -C ~/mlops-lab pull
 K=~/mlops-lab/s07
 ```
 
-3. سرویس‌ها را روشن کنید:
+3. Start the services:
 
 ```bash
 cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow
@@ -29,54 +27,54 @@ cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow
 curl -s http://localhost:5050/health
 ```
 
-انتظار: `OK`
+Expected: `OK`
 
-همه‌ی دستورهای بعد در پوشه‌ی `~/work/churn-mlops` اجرا می‌شوند، مگر جایی که گفته شده. اگر ترمینال را بستید، خط `K=...` و دستور `source` گام ۱ را دوباره بزنید. دانشجوهای Windows همه‌ی دستورها را داخل WSL Ubuntu اجرا کنند، نه PowerShell.
+All the following commands run in the `~/work/churn-mlops` folder unless said otherwise. If you close your terminal, run the `K=...` line and the `source` command from Step 1 again. Windows users run every command inside Ubuntu (WSL2), not PowerShell.
 
-## مفهوم‌ها در یک نگاه
+## Concepts at a glance
 
-| واژه | معنی |
+| Term | Meaning |
 | --- | --- |
-| registered model | یک «نام» برای مدل در Registry؛ ما یکی داریم: `churn` |
-| version | هر بار که مدلی را ثبت می‌کنید یک نسخه‌ی تازه (۱، ۲، ۳، …) ساخته می‌شود؛ نسخه‌ها هرگز عوض نمی‌شوند |
-| alias | برچسب متحرک که به **یک** نسخه اشاره می‌کند، مثل `@champion`؛ جابه‌جا کردن alias یعنی انتشار |
-| `@challenger` | نسخه‌ی تازه‌ای که می‌خواهد جای champion را بگیرد |
-| `@champion` | نسخه‌ای که سرویس‌ها از آن استفاده می‌کنند |
-| tag | برچسب کلید/مقدار روی نسخه (مثل `roc_auc` یا `gate=passed`) |
-| description | یادداشت انتشار (release note) نسخه |
-| signature | قرارداد ورودی و خروجی مدل (نام و نوع ستون‌ها) که در جلسه‌ی ۶ با مدل ثبت شد |
-| Stage | روش قدیمی (Staging/Production)؛ در MLflow 3 «deprecated» است و از آن استفاده نمی‌کنیم |
+| registered model | A "name" for a model in the Registry; we have one: `churn` |
+| version | Each time you register a model, a new version (1, 2, 3, ...) is created; versions never change |
+| alias | A movable label that points to **one** version, such as `@champion`; moving an alias means releasing |
+| `@challenger` | The new version that wants to replace the champion |
+| `@champion` | The version that services use |
+| tag | A key/value label on a version (such as `roc_auc` or `gate=passed`) |
+| description | The release note of the version |
+| signature | The input and output contract of the model (names and types of columns), which was saved with the model in Session 6 |
+| Stage | The old way (Staging/Production); it is "deprecated" in MLflow 3 and we do not use it |
 
-دروازه‌ی ارزیابی این جلسه (در `params.yaml`):
+This session's evaluation gate (in `params.yaml`):
 
-| قانون | مقدار | معنی |
+| Rule | Value | Meaning |
 | --- | --- | --- |
-| `min_roc_auc` | 0.745 | کیفیت رتبه‌بندی مدل نباید از این کمتر باشد |
-| `min_f1` | 0.69 | f1 با آستانه‌ی 0.5 نباید از این کمتر باشد |
-| `max_roc_auc_drop` | 0.001 | challenger حداکثر به این اندازه می‌تواند از roc_auc مدل champion فعلی بدتر باشد |
+| `min_roc_auc` | 0.745 | The ranking quality of the model must not be lower than this |
+| `min_f1` | 0.69 | The f1 at threshold 0.5 must not be lower than this |
+| `max_roc_auc_drop` | 0.001 | The challenger may be worse than the current champion's roc_auc by at most this much |
 
-## نتیجه‌ی نهایی
+## End result
 
-- مدل `churn` در Registry با دست‌کم سه نسخه
-- یک نسخه که دروازه آن را رد کرده (`gate=failed`) و یک نسخه با `@champion` که از دروازه گذشته
-- بار شدن `models:/churn@champion` از روی لپ‌تاپ با `make predict`
-- کد در Git با tag نسخه‌ی `v0.5.0`
+- The `churn` model in the Registry with at least three versions
+- One version that the gate rejected (`gate=failed`) and one version with `@champion` that passed the gate
+- `models:/churn@champion` loaded from your laptop with `make predict`
+- The code in Git with the release tag `v0.5.0`
 
-## فایل‌های این پوشه
+## Files in this folder
 
-| فایل | مقصد در پروژه | کار |
+| File | Destination in project | Purpose |
 | --- | --- | --- |
-| `churn/registry.py` | `src/churn/` | ثبت مدل، alias، دروازه‌ی ارزیابی و promotion |
-| `scripts/predict_champion.py` | `scripts/` | بار کردن `models:/churn@champion` و پیش‌بینی پنج ردیف |
-| `scripts/shap_plot.py` | `scripts/` | اختیاری: نمودار SHAP مدل champion به‌عنوان artifact |
-| `tests/test_registry.py` | `tests/` | چهار آزمون (دروازه و ثبت، بدون نیاز به سرور) |
-| `Makefile` | ریشه‌ی پروژه | هدف‌های تازه‌ی `register`، `promote`، `models` و `predict` |
+| `churn/registry.py` | `src/churn/` | Model registration, aliases, evaluation gate and promotion |
+| `scripts/predict_champion.py` | `scripts/` | Loads `models:/churn@champion` and predicts five rows |
+| `scripts/shap_plot.py` | `scripts/` | Optional: a SHAP plot of the champion model, saved as an artifact |
+| `tests/test_registry.py` | `tests/` | Four tests (gate and registration, no server needed) |
+| `Makefile` | project root | New targets `register`, `promote`, `models` and `predict` |
 
-توضیح خط‌به‌خط کد این جلسه به فارسی: [CODE.md](CODE.md) (در VS Code با Ctrl+Shift+V یا در GitHub باز کنید).
+Line-by-line explanation of this session's code: [CODE.md](CODE.md) (open it in VS Code with Ctrl+Shift+V, or on GitHub).
 
 ---
 
-## گام ۱ — وضعیت شروع و signature مدل (۱۰ دقیقه)
+## Step 1 — Starting state and the model signature (10 min)
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull
@@ -86,7 +84,7 @@ cd ~/work/churn-mlops && git switch main && git pull
 git switch -c feature/model-registry
 ```
 
-یک خط به فایل `.env` اضافه کنید تا نوار پیشرفت دانلود artifactها چاپ نشود:
+Add one line to the `.env` file so that the artifact download progress bar is not printed:
 
 ```bash
 echo 'MLFLOW_ENABLE_ARTIFACTS_PROGRESS_BAR=false' >> .env
@@ -96,13 +94,13 @@ echo 'MLFLOW_ENABLE_ARTIFACTS_PROGRESS_BAR=false' >> .env
 set -a; source .env; set +a
 ```
 
-بررسی کنید متغیر مهم جلسه‌ی ۶ هم هست:
+Check that the important variable from Session 6 is also there:
 
 ```bash
 grep MLFLOW .env
 ```
 
-انتظار (چهار خط):
+Expected (four lines):
 
 ```
 MLFLOW_TRACKING_URI=http://localhost:5050
@@ -111,13 +109,13 @@ MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false
 MLFLOW_ENABLE_ARTIFACTS_PROGRESS_BAR=false
 ```
 
-<bdi dir="rtl">run‌های جلسه‌ی ۶ را ببینید:</bdi>
+Look at the runs from Session 6:
 
 ```bash
 make runs
 ```
 
-انتظار (شناسه‌ها در سیستم شما فرق دارند، عددها نه):
+Expected (the IDs are different on your machine, the numbers are not):
 
 ```
   run_id           name    C threshold  roc_auc     f1
@@ -127,21 +125,21 @@ e023cc9d   C=10 thr=0.5   10       0.5   0.7493 0.6987
 cdd10d5f  C=0.1 thr=0.5  0.1       0.5   0.7493 0.7010
 ```
 
-شناسه‌ی هشت‌حرفی run‌های `C=0.1` و `C=0.01` را یادداشت کنید؛ در گام‌های بعد لازم‌اند.
+Write down the 8-character IDs of the `C=0.1` and `C=0.01` runs; you need them in the next steps.
 
-در مرورگر `http://localhost:5050` را باز کنید، **Model training** را بزنید، experiment `churn` و بعد run `C=0.1 thr=0.5` را باز کنید. در بخش **Logged models** روی `model` کلیک کنید، تب **Artifacts** را بزنید و فایل `MLmodel` را باز کنید. بخش `signature` آن شش ستون ورودی با نوع (`double`، `string`، `long`) و یک خروجی دارد. این همان signature است که جلسه‌ی ۸ با آن قرارداد API را می‌سازد؛ بعد از ثبت در گام ۲ همین را به‌صورت جدول در بخش **Schema** صفحه‌ی نسخه می‌بینید.
+Open `http://localhost:5050` in your browser, click **Model training**, then open the `churn` experiment and then the run `C=0.1 thr=0.5`. In the **Logged models** section click `model`, click the **Artifacts** tab and open the `MLmodel` file. Its `signature` section has six input columns with types (`double`, `string`, `long`) and one output. This is the signature that Session 8 uses to build the API contract. After you register the model in Step 2, you see the same thing as a table in the **Schema** section of the version page.
 
-## گام ۲ — اولین ثبت در Registry (۱۵ دقیقه)
+## Step 2 — First registration in the Registry (15 min)
 
-فایل‌های آماده را کپی کنید:
+Copy the ready-made files:
 
 ```bash
 cp $K/churn/registry.py src/churn/ && cp $K/scripts/*.py scripts/ && cp $K/tests/test_registry.py tests/ && cp $K/Makefile .
 ```
 
-> اگر به `Makefile` خودتان هدف دیگری اضافه کرده‌اید، فقط چهار هدف تازه را از فایل جدید به آن اضافه کنید.
+> If you added another target to your own `Makefile`, add only the four new targets from the new file to it.
 
-قانون‌های دروازه را به انتهای `params.yaml` اضافه کنید:
+Add the gate rules to the end of `params.yaml`:
 
 ```bash
 cat >> params.yaml <<'EOF'
@@ -152,15 +150,15 @@ gate:
 EOF
 ```
 
-هیچ مرحله‌ای از پایپ‌لاین به بخش `gate` وابسته نیست:
+No pipeline stage depends on the `gate` section:
 
 ```bash
 uv run dvc status
 ```
 
-انتظار: `Data and pipelines are up to date.`
+Expected: `Data and pipelines are up to date.`
 
-کیفیت کد و آزمون‌ها:
+Code quality and tests:
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
@@ -170,25 +168,25 @@ uv run ruff check . && uv run ruff format --check .
 uv run pytest -q
 ```
 
-انتظار: `10 passed` (بین ۲۵ تا ۴۵ ثانیه). همین حالا commit کنید؛ **پیش از هر `dvc exp run`** باید `params.yaml` در Git باشد، وگرنه `git restore params.yaml` در گام ۳ بخش `gate` را پاک می‌کند:
+Expected: `10 passed` (in 25 to 45 seconds). Commit now. **Before every `dvc exp run`**, `params.yaml` must be in Git. Otherwise `git restore params.yaml` in Step 3 deletes the `gate` section:
 
 ```bash
 git add src scripts tests params.yaml Makefile && git commit -m "feat: model registry with evaluation gate"
 ```
 
-حالا مدل run `C=0.1` (همان مدل شاخه‌ی `main`) را ثبت کنید. شناسه‌ی خودتان را جای `cdd10d5f` بگذارید:
+Now register the model from the `C=0.1` run (the same model as the `main` branch). Put your own ID in place of `cdd10d5f`:
 
 ```bash
 make models
 ```
 
-انتظار: `no versions of 'churn' yet`
+Expected: `no versions of 'churn' yet`
 
 ```bash
 make register RUN=cdd10d5f
 ```
 
-انتظار (آخر خروجی):
+Expected (end of the output):
 
 ```
 Successfully registered model 'churn'.
@@ -198,21 +196,21 @@ version run           C roc_auc     f1 gate    aliases
       1 cdd10d5f    0.1  0.7493  0.701 -       @challenger
 ```
 
-خط `Waiting up to 300 seconds for model version to finish creation` فقط پیام اطلاع‌رسانی است.
+The line `Waiting up to 300 seconds for model version to finish creation` is only an information message.
 
-در UI به نشانی `http://localhost:5050/#/models` بروید (صفحه‌ی **Registered Models**). روی `churn` کلیک کنید: ستون **Aliases** برای نسخه‌ی ۱ نشان `@ challenger` دارد. روی **Version 1** کلیک کنید و **Description** (یادداشت انتشار خودکار)، **Tags** و **Schema** را ببینید. کنار نسخه نوشته شده **Stage (deprecated): None**؛ Stageها روش قدیمی‌اند.
+In the UI go to `http://localhost:5050/#/models` (the **Registered Models** page). Click `churn`: the **Aliases** column shows `@ challenger` for version 1. Click **Version 1** and look at the **Description** (the automatic release note), the **Tags** and the **Schema**. Next to the version it says **Stage (deprecated): None**; Stages are the old way.
 
-> دکمه‌ی **Promote model** در صفحه‌ی نسخه کار دیگری می‌کند (نسخه را به یک registered model دیگر کپی می‌کند). آن را نزنید؛ promotion ما با alias است.
+> The **Promote model** button on the version page does something else (it copies the version to another registered model). Do not click it; our promotion uses aliases.
 
-## گام ۳ — دروازه‌ی ارزیابی: یکی رد، یکی قبول (۲۰ دقیقه)
+## Step 3 — The evaluation gate: one fails, one passes (20 min)
 
-### ۳-۱. اولین champion
+### 3-1. The first champion
 
 ```bash
 make promote
 ```
 
-انتظار:
+Expected:
 
 ```
 challenger: version 1 roc_auc=0.7493 f1=0.701
@@ -222,17 +220,17 @@ version run           C roc_auc     f1 gate    aliases
       1 cdd10d5f    0.1  0.7493  0.701 passed  @challenger,@champion
 ```
 
-هنوز champion نبود، پس فقط دو قانون اول بررسی شد. یک نسخه می‌تواند هم‌زمان دو alias داشته باشد.
+There was no champion yet, so only the first two rules were checked. One version can have two aliases at the same time.
 
-### ۳-۲. یک مدل ضعیف که ظاهرش خوب است
+### 3-2. A weak model that looks good
 
-یک آزمایش با `C` خیلی کوچک بسازید:
+Create an experiment with a very small `C`:
 
 ```bash
 uv run dvc exp run -S train.C=0.0001
 ```
 
-انتظار در میانه‌ی خروجی: `{'roc_auc': 0.7358, 'f1': 0.718}` و خط `mlflow: run ... logged`. پوشه‌ی کار را به حالت commit‌شده برگردانید:
+Expected in the middle of the output: `{'roc_auc': 0.7358, 'f1': 0.718}` and the line `mlflow: run ... logged`. Return the working folder to the committed state:
 
 ```bash
 git restore params.yaml dvc.lock metrics.json && uv run dvc checkout
@@ -242,19 +240,19 @@ git restore params.yaml dvc.lock metrics.json && uv run dvc checkout
 make runs
 ```
 
-ردیف اول run تازه‌ی `C=0.0001` است. **f1 آن از همه بهتر است** (0.7180). شناسه‌اش را ثبت کنید:
+The first row is the new `C=0.0001` run. **Its f1 is the best of all** (0.7180). Write down its ID:
 
 ```bash
-make register RUN=<شناسه‌ی run C=0.0001>
+make register RUN=<run ID of C=0.0001>
 ```
 
-انتظار: `registered churn version 2 ... -> @challenger`. حالا دروازه:
+Expected: `registered churn version 2 ... -> @challenger`. Now the gate:
 
 ```bash
 make promote
 ```
 
-انتظار:
+Expected:
 
 ```
 challenger: version 2 roc_auc=0.7358 f1=0.718
@@ -265,11 +263,11 @@ gate FAILED: @champion stays on version 1
 make: *** [promote] Error 1
 ```
 
-این خطا **درست** است: دروازه کار کرد. مدل `C=0.0001` تقریباً برای همه «churn» پیش‌بینی می‌کند؛ برای همین f1 بالا رفته ولی roc_auc (توان جدا کردن مشتری‌ها) پایین آمده. اگر دروازه فقط به f1 نگاه می‌کرد، این مدل منتشر می‌شد. کد خروج ۱ یعنی در CI جلسه‌ی ۱۳ هم همین‌جا متوقف می‌شود.
+This error is **correct**: the gate worked. The `C=0.0001` model predicts "churn" for almost everyone. That is why f1 went up while roc_auc (the power to separate customers) went down. If the gate looked only at f1, this model would be released. Exit code 1 means that in the CI of Session 13 the pipeline also stops here.
 
-### ۳-۳. یک مدل خوب
+### 3-3. A good model
 
-<bdi dir="rtl">run `C=0.01` جلسه‌ی ۶ را ثبت کنید (شناسه‌ی خودتان):</bdi>
+Register the `C=0.01` run from Session 6 (use your own ID):
 
 ```bash
 make register RUN=2b4a0209
@@ -279,7 +277,7 @@ make register RUN=2b4a0209
 make promote
 ```
 
-انتظار:
+Expected:
 
 ```
 challenger: version 3 roc_auc=0.7489 f1=0.7033
@@ -291,17 +289,17 @@ version run           C roc_auc     f1 gate    aliases
       3 2b4a0209   0.01  0.7489 0.7033 passed  @challenger,@champion
 ```
 
-افت roc_auc فقط 0.0004 است (کمتر از 0.001) و f1 بهتر شده؛ پس `@champion` از نسخه‌ی ۱ برداشته شد و روی نسخه‌ی ۳ نشست. در UI صفحه‌ی `churn` را تازه کنید و ستون‌های Tags و Aliases را ببینید.
+The roc_auc drop is only 0.0004 (less than 0.001) and f1 got better. So `@champion` was removed from version 1 and moved to version 3. Refresh the `churn` page in the UI and look at the Tags and Aliases columns.
 
-> برگشت (rollback) هم فقط جابه‌جایی alias است: در UI روی مداد کنار aliasها یا با کد `set_registered_model_alias("churn", "champion", 1)`. این جلسه آن را انجام ندهید.
+> Rollback is also just moving an alias: in the UI with the pencil icon next to the aliases, or in code with `set_registered_model_alias("churn", "champion", 1)`. Do not do this in this session.
 
-## گام ۴ — بار کردن `models:/churn@champion` از لپ‌تاپ (۱۵ دقیقه)
+## Step 4 — Load `models:/churn@champion` from your laptop (15 min)
 
 ```bash
 make predict
 ```
 
-انتظار:
+Expected:
 
 ```
 loaded models:/churn@champion (version 3, run 2b4a0209) in 1.8 s
@@ -309,15 +307,15 @@ signature inputs: ['tenure_months', 'monthly_charges', 'contract', 'internet_ser
 churn probability: [0.4511, 0.599, 0.615, 0.4741, 0.6896]
 ```
 
-کد هیچ شماره‌ی نسخه‌ای ندارد؛ فقط alias را می‌شناسد. اگر فردا نسخه‌ی ۴ champion شود، همین دستور مدل تازه را بار می‌کند. سرویس جلسه‌ی ۸ دقیقاً همین کار را می‌کند.
+The code has no version number; it knows only the alias. If version 4 becomes champion tomorrow, the same command loads the new model. The Session 8 service does exactly this.
 
-اسکریپت پیش از بار کردن بررسی می‌کند که متغیر دانلود درست باشد. ببینید بدون آن چه می‌شود (فقط در همین ترمینال):
+Before loading, the script checks that the download variable is set correctly. See what happens without it (only in this terminal):
 
 ```bash
 env -u MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD make predict
 ```
 
-انتظار:
+Expected:
 
 ```
 MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false is not set: load_model would hang.
@@ -325,35 +323,35 @@ Fix: set -a; source .env; set +a
 make: *** [predict] Error 1
 ```
 
-بدون این بررسی، `load_model` بی‌صدا آویزان می‌ماند (سرور نشانی `http://seaweedfs:8333/...` می‌دهد که فقط داخل شبکه‌ی Docker معنی دارد).
+Without this check, `load_model` hangs silently (the server returns an address like `http://seaweedfs:8333/...`, which only makes sense inside the Docker network).
 
-### اختیاری — نمودار SHAP (اگر وقت ماند)
+### Optional — a SHAP plot (if you have time)
 
-<bdi dir="rtl">SHAP نشان می‌دهد هر ویژگی چقدر پیش‌بینی را بالا یا پایین می‌برد. بسته‌ی `shap` را به پروژه اضافه نمی‌کنیم؛ `uv` آن را فقط برای همین اجرا نصب می‌کند (اینترنت یا بسته‌ی آفلاین لازم است):</bdi>
+SHAP shows how much each feature pushes the prediction up or down. We do not add the `shap` package to the project; `uv` installs it just for this run (you need internet or an offline package):
 
 ```bash
 uv run --with shap==0.54.1 python scripts/shap_plot.py
 ```
 
-انتظار (بار اول تا یک دقیقه طول می‌کشد، بعد حدود ۸ ثانیه):
+Expected (the first time it takes up to a minute, after that about 8 seconds):
 
 ```
 shap_summary.png logged to run 2b4a0209 (version 3, @champion)
 ```
 
-فایل `shap_summary.png` را باز کنید و در UI در تب **Artifacts** همان run ببینید. مهم‌ترین ویژگی‌ها `monthly_charges` و `tenure_months` هستند. فایل را از Git بیرون نگه دارید:
+Open the `shap_summary.png` file and look at it in the UI on the **Artifacts** tab of the same run. The most important features are `monthly_charges` and `tenure_months`. Keep the file out of Git:
 
 ```bash
 echo 'shap_summary.png' >> .gitignore
 ```
 
-## گام ۵ — commit، Pull Request و بررسی (۱۵ دقیقه)
+## Step 5 — Commit, Pull Request and review (15 min)
 
 ```bash
 git status --short
 ```
 
-انتظار: خالی (یا فقط `.gitignore` اگر بخش اختیاری را انجام دادید؛ آن را commit کنید):
+Expected: empty (or only `.gitignore` if you did the optional part; commit it):
 
 ```bash
 git add .gitignore && git commit -m "chore: ignore shap plot"
@@ -363,13 +361,13 @@ git add .gitignore && git commit -m "chore: ignore shap plot"
 uv run dvc status
 ```
 
-انتظار: `Data and pipelines are up to date.` (این جلسه چیزی برای `dvc push` نداریم.)
+Expected: `Data and pipelines are up to date.` (There is nothing to `dvc push` in this session.)
 
 ```bash
 git push -u origin feature/model-registry
 ```
 
-در Gitea Pull Request بسازید و در توضیح بنویسید:
+Create a Pull Request in Gitea and write this in the description:
 
 ```
 Model registry for churn with an evaluation gate (params.yaml: gate).
@@ -377,7 +375,7 @@ v1 C=0.1 passed, v2 C=0.0001 blocked (roc_auc 0.7358), v3 C=0.01 passed -> @cham
 models:/churn@champion loads from the laptop (make predict).
 ```
 
-بازبینی و Merge کنید، بعد:
+Review and merge it, then:
 
 ```bash
 git switch main && git pull
@@ -393,13 +391,13 @@ git push origin v0.5.0
 
 ---
 
-## بررسی پایان کار
+## Definition of Done
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s07
 ```
 
-انتظار:
+Expected:
 
 ```
 [PASS] MLflow server answers at http://localhost:5050
@@ -414,28 +412,26 @@ git push origin v0.5.0
 s07: 7/7 checks passed
 ```
 
-خروجی را همراه با تکلیف برای مدرس بفرستید. تکلیف در [HOMEWORK.md](HOMEWORK.md) است.
+Send the output to the instructor together with your homework. The homework is in [HOMEWORK.md](HOMEWORK.md).
 
-## عیب‌یابی
+## Troubleshooting
 
-| نشانه | علت | راه‌حل |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| `expected 1 run starting with 'cdd10d5f', found 0` | شناسه‌ی run اشتباه است یا از سیستم دیگری کپی شده | `make runs` و شناسه‌ی هشت‌حرفی خودتان |
-| `argument --run: expected one argument` | `make register` بدون `RUN=` زده شد | `make register RUN=<شناسه>` |
-| `KeyError: 'gate'` در `make promote` | بخش `gate` در `params.yaml` نیست (معمولاً با `git restore params.yaml` پاک شده) | بخش را دوباره اضافه و commit کنید |
-| `no @challenger yet` | هنوز مدلی ثبت نشده | اول `make register RUN=...` |
-| `gate FAILED` و `make: *** [promote] Error 1` | challenger از دروازه رد شد | عادی است؛ champion عوض نمی‌شود. دلیل در خط‌های `FAIL` آمده |
-| `version 1 is already @champion` | challenger همان champion است | نسخه‌ی تازه ثبت کنید |
-| `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false is not set` | `.env` در این ترمینال بار نشده یا خط آن نیست | `set -a; source .env; set +a` |
-| `load_model` در کد خودتان بی‌صدا آویزان می‌شود | همان متغیر بالا تنظیم نیست | همان راه‌حل؛ بررسی `check_download_setting()` را صدا بزنید |
-| `MLflow server not reachable at http://localhost:5050` | سرور خاموش است | `cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow` |
-| `make runs` فقط run‌های کمی نشان می‌دهد یا Registry خالی است | `docker compose down -v` زده شده و volume پاک شده | `uv run dvc repro --force --single-item evaluate` و چند `dvc exp run` (راهنمای جلسه‌ی ۶، گام ۴) |
-| `dvc exp run -S train.C=0.0001` run تازه نساخت (`is cached - skipping run`) | همین آزمایش قبلاً اجرا شده | از run موجود در `make runs` استفاده کنید، یا `--force` |
-| UI صفحه‌ی GenAI نشان می‌دهد | حالت پیش‌فرض MLflow 3.16 | روی **Model training** کلیک کنید، یا مستقیم `http://localhost:5050/#/models` |
-| خط `Waiting up to 300 seconds for model version to finish creation` | پیام اطلاع‌رسانی MLflow | بی‌خطر |
-| `pytest` بین ۲۵ تا ۴۵ ثانیه طول می‌کشد | ثبت مدل در آزمون‌ها کند است | عادی است |
-| `uv run --with shap...` خطای دانلود می‌دهد | اینترنت یا بسته‌ی آفلاین نیست | بخش اختیاری را رها کنید |
+| `expected 1 run starting with 'cdd10d5f', found 0` | The run ID is wrong or was copied from another machine | Run `make runs` and use your own 8-character ID |
+| `argument --run: expected one argument` | `make register` was run without `RUN=` | `make register RUN=<ID>` |
+| `KeyError: 'gate'` in `make promote` | The `gate` section is not in `params.yaml` (usually deleted by `git restore params.yaml`) | Add the section again and commit it |
+| `no @challenger yet` | No model has been registered yet | Run `make register RUN=...` first |
+| `gate FAILED` and `make: *** [promote] Error 1` | The challenger was rejected by the gate | This is normal; the champion does not change. The reason is in the `FAIL` lines |
+| `version 1 is already @champion` | The challenger is the same as the champion | Register a new version |
+| `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false is not set` | `.env` is not loaded in this terminal or its line is missing | `set -a; source .env; set +a` |
+| `load_model` hangs silently in your own code | The same variable as above is not set | Same fix; call the `check_download_setting()` check |
+| `MLflow server not reachable at http://localhost:5050` | The server is down | `cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow` |
+| `make runs` shows only a few runs, or the Registry is empty | `docker compose down -v` was run and the volume was deleted | `uv run dvc repro --force --single-item evaluate` and a few `dvc exp run` commands (Session 6 guide, Step 4) |
+| `dvc exp run -S train.C=0.0001` did not create a new run (`is cached - skipping run`) | The same experiment was run before | Use the existing run from `make runs`, or add `--force` |
+| The UI shows the GenAI page | Default view of MLflow 3.16 | Click **Model training**, or go directly to `http://localhost:5050/#/models` |
+| The line `Waiting up to 300 seconds for model version to finish creation` | An information message from MLflow | Harmless |
+| `pytest` takes 25 to 45 seconds | Registering models in the tests is slow | Normal |
+| `uv run --with shap...` gives a download error | No internet or offline package | Skip the optional part |
 
-برای جلسه‌ی بعد Registry را نگه دارید (`docker compose down -v` نزنید). جلسه‌ی ۸ سرویس FastAPI مدل `models:/churn@champion` را بار می‌کند.
-
-</div>
+Keep the Registry for the next session (do not run `docker compose down -v`). In Session 8 the FastAPI service loads the model `models:/churn@champion`.

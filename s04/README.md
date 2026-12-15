@@ -1,79 +1,77 @@
-<div dir="rtl">
+# Session 4 Lab — Data Versioning with DVC (remote on SeaweedFS)
 
-# آزمایشگاه جلسه‌ی ۴ — نسخه‌بندی داده با DVC (remote روی SeaweedFS)
+So far you have versioned your code with Git, but not the file `churn.csv`: if you create new data with the same name tomorrow, the old version is lost forever. In this lab you will "version" the data like code, using **DVC**. A small text file (the pointer) stays in Git, and the data file itself is stored in your S3 object storage (SeaweedFS). Then you create two versions of the data, go back to version 1, and see that exactly the same first metric comes back.
 
-تا حالا کد را با Git نسخه‌بندی کردید، ولی فایل `churn.csv` را نه: اگر فردا داده‌ی تازه‌ای با همان نام بسازید، نسخه‌ی قبلی برای همیشه از بین می‌رود. در این آزمایشگاه با **DVC** داده را هم مثل کد «نسخه‌دار» می‌کنید: یک فایل کوچک متنی (pointer) در Git می‌ماند و خود فایل داده در انبار S3 شما (SeaweedFS) ذخیره می‌شود. بعد دو نسخه‌ی داده می‌سازید، به نسخه‌ی اول برمی‌گردید و می‌بینید دقیقاً همان متریک اول برمی‌گردد.
+Approximate time: 75 minutes.
 
-زمان تقریبی: ۷۵ دقیقه.
+## Before you start
 
-## پیش از شروع
-
-1. پروژه‌ی جلسه‌ی ۳ سالم باشد: `~/work/churn-mlops` روی شاخه‌ی `main`، remote به نام `origin` روی Gitea، فایل `.env` با چهار متغیر (`S3_ENDPOINT_URL`، `AWS_ACCESS_KEY_ID`، `AWS_SECRET_ACCESS_KEY`، `AWS_DEFAULT_REGION`) و دستور `make train` که `0.802` می‌دهد.
-2. مخزن دوره را به‌روز کنید:
+1. Your Session 3 project must be healthy: `~/work/churn-mlops` on branch `main`, a remote named `origin` on Gitea, a `.env` file with four variables (`S3_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`), and a `make train` command that gives `0.802`.
+2. Update the course repo:
 
 ```bash
 git -C ~/mlops-lab pull
 ```
 
-3. <bdi dir="rtl">SeaweedFS باید روشن باشد و ستون STATUS آن `healthy` بگوید:</bdi>
+3. SeaweedFS must be running, and its STATUS column must say `healthy`:
 
 ```bash
 cd ~/mlops-lab/compose && docker compose ps
 ```
 
-> اگر `seaweedfs` خاموش است، فقط همان را روشن کنید: `docker compose up -d seaweedfs`. اگر Docker خطا می‌دهد، روی مک `colima start` را بزنید.
+> If `seaweedfs` is stopped, start only that one: `docker compose up -d seaweedfs`. If Docker gives an error, run `colima start` on a Mac.
 
-4. یک حساب Gitea و مرورگر باز روی `http://localhost:3000` داشته باشید.
+4. Have a Gitea account and a browser open at `http://localhost:3000`.
 
-در این جلسه فایل آماده‌ای برای کپی کردن نیست: همه‌ی کد را از جلسه‌های قبل دارید (اسکریپت `make_dataset.py` از جلسه‌ی ۱ گزینه‌های `--rows` و `--drift` را دارد). همه‌ی دستورهای بعد در پوشه‌ی `~/work/churn-mlops` اجرا می‌شوند. دانشجوهای Windows همه‌ی دستورها را داخل WSL Ubuntu اجرا کنند، نه PowerShell.
+This session has no ready-made file to copy: you already have all the code from earlier sessions (the `make_dataset.py` script from Session 1 has the `--rows` and `--drift` options). All commands below run in the folder `~/work/churn-mlops`. Windows students run all commands inside WSL Ubuntu, not PowerShell.
 
-> روی مک برای md5 فایل از `md5 -q data/raw/churn.csv` استفاده می‌کنید. روی لینوکس و WSL به‌جایش `md5sum data/raw/churn.csv` بزنید (اولین ستون همان md5 است).
+> On a Mac, use `md5 -q data/raw/churn.csv` to get the md5 of a file. On Linux and WSL, use `md5sum data/raw/churn.csv` instead (the first column is the md5).
 
-## مفهوم‌ها در یک نگاه
+## Concepts at a glance
 
-| واژه | معنی |
+| Term | Meaning |
 | --- | --- |
-| DVC | ابزاری که کنار Git کار می‌کند و فایل‌های بزرگ (داده، مدل) را نسخه‌بندی می‌کند |
-| pointer | فایل کوچک `churn.csv.dvc` که md5 و اندازه‌ی فایل داده را نگه می‌دارد؛ این فایل در Git می‌رود، نه خود داده |
-| md5 | «اثر انگشت» محتوای فایل؛ با تغییر یک بایت، کاملاً عوض می‌شود |
-| cache | پوشه‌ی `.dvc/cache` روی لپ‌تاپ شما؛ یک نسخه از هر فایل با نامی که از md5 ساخته شده |
-| remote | «انبار مشترک» داده؛ اینجا همان SeaweedFS با پروتکل S3 |
-| `dvc add` | md5 را حساب می‌کند، فایل را در cache می‌گذارد و pointer را می‌سازد |
-| `dvc push` و `dvc pull` | فرستادن داده به remote و گرفتن آن از remote |
-| `dvc checkout` | فایل داده‌ی داخل پوشه‌ی کار را مطابق pointer فعلی Git عوض می‌کند |
-| tag | برچسب روی یک commit، مثل `data-v1`؛ بدون آن بعداً نمی‌دانید کدام commit نسخه‌ی ۱ بود |
-| `--local` | رمز را در `.dvc/config.local` می‌نویسد که Git آن را نمی‌بیند |
+| DVC | A tool that works next to Git and versions big files (data, models) |
+| pointer | The small file `churn.csv.dvc` that stores the md5 and size of the data file; this file goes into Git, not the data itself |
+| md5 | A "fingerprint" of the file content; if one byte changes, it changes completely |
+| cache | The folder `.dvc/cache` on your laptop; it keeps one copy of each file, named after its md5 |
+| remote | The shared "storage" for data; here it is SeaweedFS, using the S3 protocol |
+| `dvc add` | Computes the md5, puts the file in the cache, and creates the pointer |
+| `dvc push` and `dvc pull` | Send data to the remote and get it back from the remote |
+| `dvc checkout` | Changes the data file in your working folder to match the current Git pointer |
+| tag | A label on a commit, like `data-v1`; without it you cannot tell later which commit was version 1 |
+| `--local` | Writes the secret to `.dvc/config.local`, which Git does not see |
 
-دو داده‌ی این جلسه (عددهایی که باید دقیقاً ببینید):
+The two datasets of this session (the numbers you should see exactly):
 
-|  | نسخه‌ی ۱ | نسخه‌ی ۲ |
+|  | Version 1 | Version 2 |
 | --- | --- | --- |
-| ردیف | ۵۰۰۰ | ۸۰۰۰ |
+| rows | 5000 | 8000 |
 | churn rate | 36.1% | 52.4% |
-| اندازه | 201202 بایت | 320763 بایت |
+| size | 201202 bytes | 320763 bytes |
 | md5 | `79921313c42d311a4e6cbd6c828c4839` | `e0be77bd53ec0f8feda77f6e779c4a3d` |
 | roc_auc | 0.802 | 0.7493 |
 | f1 | 0.5969 | 0.6991 |
 
-## نتیجه‌ی نهایی
+## End result
 
-- <bdi dir="rtl">DVC با نسخه‌ی `3.67.1` نصب شده و pointer داده (نه خود داده) در Git است</bdi>
-- <bdi dir="rtl">remote به نام `storage` روی `s3://dvc/store` تنظیم شده و رمز فقط در `.dvc/config.local` است</bdi>
-- دو نسخه‌ی داده با tagهای `data-v1` و `data-v2`، هر دو در bucket به نام `dvc`
-- بازگشت به نسخه‌ی ۱ با همان md5 و همان متریک، و بازیابی داده بعد از حذف با `dvc pull`
-- <bdi dir="rtl">Pull Request مرج‌شده در Gitea و tag نسخه‌ی `v0.2.0`</bdi>
+- DVC version `3.67.1` is installed, and the data pointer (not the data itself) is in Git
+- A remote named `storage` is set to `s3://dvc/store`, and the secret is only in `.dvc/config.local`
+- Two versions of the data with the tags `data-v1` and `data-v2`, both in the bucket named `dvc`
+- You can go back to version 1 with the same md5 and the same metric, and restore the data after deleting it with `dvc pull`
+- A merged Pull Request in Gitea and the release tag `v0.2.0`
 
 ---
 
-## گام ۱ — بررسی SeaweedFS و نصب DVC (۱۰ دقیقه)
+## Step 1 — Check SeaweedFS and install DVC (10 min)
 
-روی یک شاخه‌ی تازه کار می‌کنیم تا همه‌چیز با Pull Request وارد `main` شود:
+We work on a new branch so that everything enters `main` through a Pull Request:
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git switch -c feature/dvc-data
 ```
 
-متغیرهای `.env` را در این ترمینال بارگذاری کنید و فهرست bucketها را ببینید:
+Load the `.env` variables into this terminal and list the buckets:
 
 ```bash
 set -a; source .env; set +a
@@ -83,16 +81,16 @@ set -a; source .env; set +a
 uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 ls
 ```
 
-انتظار: دست‌کم این دو سطر (تاریخ‌ها فرق دارند):
+Expected: at least these two lines (the dates will be different):
 
 ```
 2026-10-17 12:58:59 dvc
 2026-10-17 12:59:01 mlflow
 ```
 
-> اگر `dvc` نبود: `uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 mb s3://dvc`
+> If `dvc` is missing: `uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 mb s3://dvc`
 
-<bdi dir="rtl">DVC را فقط به‌عنوان dev dependency نصب می‌کنیم (برای ساخت مدل لازم نیست، برای مدیریت داده لازم است) و نسخه را دقیق می‌نویسیم تا همه یک رفتار ببینند:</bdi>
+We install DVC only as a dev dependency (you do not need it to build the model, but you need it to manage data), and we write the exact version so everyone sees the same behavior:
 
 ```bash
 uv add --dev "dvc[s3]==3.67.1"
@@ -102,13 +100,13 @@ uv add --dev "dvc[s3]==3.67.1"
 uv run dvc --version
 ```
 
-انتظار:
+Expected:
 
 ```
 3.67.1
 ```
 
-<bdi dir="rtl">DVC را در پروژه آماده کنید و ارسال آمار ناشناس را خاموش کنید:</bdi>
+Set up DVC in the project and turn off anonymous usage statistics:
 
 ```bash
 uv run dvc init
@@ -122,7 +120,7 @@ uv run dvc config core.analytics false
 git status --short
 ```
 
-انتظار (پنج سطر):
+Expected (five lines):
 
 ```
 A  .dvc/.gitignore
@@ -132,7 +130,7 @@ A  .dvcignore
  M uv.lock
 ```
 
-> <bdi dir="rtl">`AM` خطا نیست: یعنی `dvc init` فایل config را stage کرد و تنظیم analytics دوباره آن را عوض کرد. با `git add` زیر دوباره stage می‌شود.</bdi>
+> `AM` is not an error. It means `dvc init` staged the config file, and then the analytics setting changed it again. The `git add` below stages it again.
 
 ```bash
 git add .dvc .dvcignore pyproject.toml uv.lock
@@ -142,19 +140,19 @@ git add .dvc .dvcignore pyproject.toml uv.lock
 git commit -m "chore: init DVC"
 ```
 
-<bdi dir="rtl">hookهای commit اجرا می‌شوند؛ هر کدام Passed یا Skipped است و هیچ‌کدام `Failed` نیست.</bdi>
+The commit hooks run; each one is Passed or Skipped, and none is `Failed`.
 
-## گام ۲ — ردیابی داده با `dvc add` (۱۲ دقیقه)
+## Step 2 — Track data with `dvc add` (12 min)
 
-<bdi dir="rtl">`dvc add` سه کار می‌کند: md5 فایل را حساب می‌کند، یک نسخه از فایل را در `.dvc/cache` می‌گذارد و فایل کوچک `churn.csv.dvc` را می‌سازد. همین فایل کوچک در Git می‌رود.</bdi>
+`dvc add` does three things: it computes the md5 of the file, puts one copy of the file in `.dvc/cache`, and creates the small file `churn.csv.dvc`. This small file is what goes into Git.
 
-داده را بسازید و DVC را روی آن اجرا کنید:
+Create the data and run DVC on it:
 
 ```bash
 make data
 ```
 
-انتظار:
+Expected:
 
 ```
 uv run python scripts/make_dataset.py
@@ -165,25 +163,25 @@ wrote 5000 rows to data/raw/churn.csv (churn rate 36.1%)
 uv run dvc add data/raw/churn.csv
 ```
 
-**یک خطا انتظار دارید و عادی است.** انتظار:
+**You should get one error, and it is normal.** Expected:
 
 ```
 ERROR: bad DVC file name 'data/raw/churn.csv.dvc' is git-ignored.
 ```
 
-این خطا از DVC نیست. در جلسه‌ی ۱ برای بیرون نگه داشتن داده یک قاعده در `.gitignore` گذاشتید که فایل pointer را هم ignore می‌کند. ببینید قاعده از کجاست:
+This error does not come from DVC. In Session 1, to keep the data out of Git, you put a rule in `.gitignore` that also ignores the pointer file. See where the rule comes from:
 
 ```bash
 git check-ignore -v data/raw/churn.csv.dvc
 ```
 
-انتظار:
+Expected:
 
 ```
 .gitignore:1:data/	data/raw/churn.csv.dvc
 ```
 
-عدد `1` شماره‌ی خط قاعده در `.gitignore` است. حالا که pointer باید در Git باشد، خط `data/` باید برود. فایل `.gitignore` را با VS Code یا nano باز کنید و آن خط را پاک کنید، یا این دستور (روی مک، لینوکس و WSL کار می‌کند):
+The number `1` is the line number of the rule in `.gitignore`. Now that the pointer must be in Git, the line `data/` has to go. Open the `.gitignore` file with VS Code or nano and delete that line, or use this command (it works on Mac, Linux and WSL):
 
 ```bash
 sed -i.bak '/^data\/$/d' .gitignore && rm .gitignore.bak
@@ -193,7 +191,7 @@ sed -i.bak '/^data\/$/d' .gitignore && rm .gitignore.bak
 cat .gitignore
 ```
 
-انتظار (خط `data/` نیست):
+Expected (the line `data/` is gone):
 
 ```
 models/
@@ -203,34 +201,34 @@ metrics.json
 __pycache__/
 ```
 
-> اگر باز هم خطا گرفتید، خط دیگری مثل `data/raw` در `.gitignore` هست. دستور `git check-ignore -v` شماره‌ی خط را می‌گوید.
+> If you still get the error, there is another line like `data/raw` in `.gitignore`. The command `git check-ignore -v` tells you the line number.
 
-دوباره اجرا کنید:
+Run it again:
 
 ```bash
 uv run dvc add data/raw/churn.csv
 ```
 
-<bdi dir="rtl">DVC در پایان دو پیشنهاد چاپ می‌کند (`git add ...` و `core.autostage`). فعلاً به آن‌ها دست نزنید.</bdi>
+At the end, DVC prints two suggestions (`git add ...` and `core.autostage`). Do not follow them for now.
 
 ```bash
 git status --short
 ```
 
-انتظار:
+Expected:
 
 ```
  M .gitignore
 ?? data/
 ```
 
-خود `churn.csv` در فهرست نیست: DVC آن را در یک `.gitignore` کوچک کنار فایل ignore کرده است. حالا سه فایل را ببینید:
+`churn.csv` itself is not in the list: DVC ignored it in a small `.gitignore` next to the file. Now look at the three files:
 
 ```bash
 cat data/raw/churn.csv.dvc
 ```
 
-انتظار:
+Expected:
 
 ```
 outs:
@@ -244,7 +242,7 @@ outs:
 cat data/raw/.gitignore
 ```
 
-انتظار:
+Expected:
 
 ```
 /churn.csv
@@ -254,13 +252,13 @@ cat data/raw/.gitignore
 find .dvc/cache -type f
 ```
 
-انتظار: همان md5 با دو رقم اول به‌عنوان نام پوشه:
+Expected: the same md5, with its first two characters as the folder name:
 
 ```
 .dvc/cache/files/md5/79/921313c42d311a4e6cbd6c828c4839
 ```
 
-این یعنی cache «محتوا‌محور» است: نام فایل همان اثر انگشت محتوا است. حالا pointer را در Git بگذارید (سه فایل):
+This means the cache is "content-addressed": the file name is the fingerprint of the content. Now put the pointer in Git (three files):
 
 ```bash
 git add .gitignore data/raw/.gitignore data/raw/churn.csv.dvc
@@ -274,20 +272,20 @@ git commit -m "feat: track churn dataset with DVC"
 git ls-files data
 ```
 
-انتظار: فقط pointer و gitignore کوچک، نه csv:
+Expected: only the pointer and the small gitignore, not the csv:
 
 ```
 data/raw/.gitignore
 data/raw/churn.csv.dvc
 ```
 
-> اشتباهی `git add data/raw/churn.csv` نزنید. به فایل داده دست نزنید؛ pointer را add کنید.
+> Do not run `git add data/raw/churn.csv` by mistake. Do not touch the data file; add the pointer.
 
-## گام ۳ — remote با رمز محلی و push (۱۳ دقیقه)
+## Step 3 — Remote with a local secret, and push (13 min)
 
-تا الان بایت‌های داده فقط روی لپ‌تاپ شما هستند. remote یعنی انبار مشترک. آدرس `s3://dvc/store` یعنی در bucket به نام `dvc` و زیر پوشه‌ی `store`.
+So far the data bytes exist only on your laptop. A remote is the shared storage. The address `s3://dvc/store` means: in the bucket named `dvc`, under the folder `store`.
 
-نام remote و نشانی سرور در `.dvc/config` می‌رود و در Git commit می‌شود، چون رازی نیست. اگر ترمینال را بسته‌اید، اول دوباره بزنید:
+The remote name and the server address go into `.dvc/config` and are committed to Git, because they are not secret. If you closed your terminal, first run this again:
 
 ```bash
 set -a; source .env; set +a
@@ -301,7 +299,7 @@ uv run dvc remote add -d storage s3://dvc/store
 uv run dvc remote modify storage endpointurl "$S3_ENDPOINT_URL"
 ```
 
-رمز و کلید هرگز نباید وارد Git شوند. گزینه‌ی `--local` آن‌ها را در `.dvc/config.local` می‌نویسد که از قبل ignore شده است. ما حتی رمز را تایپ نمی‌کنیم و از متغیرهای `.env` می‌خوانیم:
+Passwords and keys must never go into Git. The option `--local` writes them to `.dvc/config.local`, which is already ignored. We do not even type the secret; we read it from the `.env` variables:
 
 ```bash
 uv run dvc remote modify --local storage access_key_id "$AWS_ACCESS_KEY_ID"
@@ -315,7 +313,7 @@ uv run dvc remote modify --local storage secret_access_key "$AWS_SECRET_ACCESS_K
 git status --short
 ```
 
-انتظار: فقط یک سطر؛ `config.local` نباید دیده شود:
+Expected: only one line; `config.local` must not appear:
 
 ```
  M .dvc/config
@@ -325,7 +323,7 @@ git status --short
 cat .dvc/config
 ```
 
-انتظار (پورت در سیستم شما همان پورت `S3_ENDPOINT_URL` است؛ هیچ رمزی در فایل نیست):
+Expected (the port on your system is the port in `S3_ENDPOINT_URL`; there is no secret in the file):
 
 ```
 [core]
@@ -336,15 +334,15 @@ cat .dvc/config
     endpointurl = http://localhost:8333
 ```
 
-> سطر `['remote "storage"']` با کروشه و کوتیشن همین‌طور نوشته می‌شود؛ عادی است. فایل `.dvc/config.local` را با `cat` روی صفحه نیاورید (رمز آنجاست).
+> The line `['remote "storage"']` is written like that, with brackets and quotes; this is normal. Do not print `.dvc/config.local` with `cat` (the secret is there).
 
-پیش از push وضعیت cache و remote را ببینید، بعد push کنید:
+Before the push, look at the state of the cache and the remote, then push:
 
 ```bash
 uv run dvc status -c
 ```
 
-انتظار:
+Expected:
 
 ```
 	new:                data/raw/churn.csv
@@ -354,7 +352,7 @@ uv run dvc status -c
 uv run dvc push
 ```
 
-انتظار:
+Expected:
 
 ```
 1 file pushed
@@ -364,19 +362,19 @@ uv run dvc push
 uv run dvc status -c
 ```
 
-انتظار:
+Expected:
 
 ```
 Cache and remote 'storage' are in sync.
 ```
 
-حالا شیء را در خود bucket ببینید (`--recursive` را فراموش نکنید، وگرنه فقط سطح اول دیده می‌شود):
+Now look at the object in the bucket itself (do not forget `--recursive`, or you only see the top level):
 
 ```bash
 uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 ls s3://dvc/ --recursive
 ```
 
-انتظار (تاریخ فرق دارد؛ اندازه و کلید همان است):
+Expected (the date is different; the size and key are the same):
 
 ```
 2026-10-17 13:00:01     201202 store/files/md5/79/921313c42d311a4e6cbd6c828c4839
@@ -390,29 +388,29 @@ git add .dvc/config
 git commit -m "chore: add DVC remote on SeaweedFS"
 ```
 
-<bdi dir="rtl">hook با نام `block hard-coded secrets` باید `Passed` بدهد.</bdi>
+The hook named `block hard-coded secrets` must say `Passed`.
 
-**اگر رمز را بدون `--local` نوشتید:** این hook commit را رد می‌کند و شماره‌ی خط را می‌گوید (مثلاً `.dvc/config:7`). رمز را از فایل config پاک کنید و دوباره آن را فقط با `--local` بدهید:
+**If you wrote the secret without `--local`:** this hook rejects the commit and tells you the line number (for example `.dvc/config:7`). Delete the secret from the config file and set it again, only with `--local`:
 
 ```bash
 uv run dvc remote modify storage --unset secret_access_key
 ```
 
-## گام ۴ — نسخه‌ی ۲ داده و مقایسه‌ی متریک (۱۶ دقیقه)
+## Step 4 — Data version 2 and comparing metrics (16 min)
 
-اول مدل را روی نسخه‌ی ۱ می‌سازیم و عدد را یادداشت می‌کنیم:
+First we train the model on version 1 and write down the number:
 
 ```bash
 make train
 ```
 
-انتظار:
+Expected:
 
 ```
 {'roc_auc': 0.802, 'f1': 0.5969}
 ```
 
-حالا پیش از ساخت نسخه‌ی ۲ همین commit را علامت بزنید. این مهم‌ترین قدم گام است: بدون tag بعداً نمی‌دانید کدام commit نسخه‌ی ۱ بود.
+Now, before you create version 2, mark this commit. This is the most important move of the step: without a tag you cannot tell later which commit was version 1.
 
 ```bash
 git tag -a data-v1 -m "dataset v1 (5000 rows)"
@@ -422,20 +420,20 @@ git tag -a data-v1 -m "dataset v1 (5000 rows)"
 git tag -n1
 ```
 
-انتظار: tag تازه و `v0.1.0` از جلسه‌ی ۲ (اگر tagهای دیگری ساخته‌اید آن‌ها هم هستند):
+Expected: the new tag and `v0.1.0` from Session 2 (if you made other tags, they are there too):
 
 ```
 data-v1         dataset v1 (5000 rows)
 v0.1.0          ...
 ```
 
-نسخه‌ی ۲ را با همان اسکریپت می‌سازید، ولی با ۸۰۰۰ ردیف و گزینه‌ی `--drift` (مشتری‌های جدیدتر، گران‌تر و کم‌وفاتر). فایل با همان نام و مسیر بازنویسی می‌شود:
+You create version 2 with the same script, but with 8000 rows and the `--drift` option (newer customers, more expensive plans, less loyal). The file is overwritten with the same name and path:
 
 ```bash
 uv run python scripts/make_dataset.py --rows 8000 --drift
 ```
 
-انتظار:
+Expected:
 
 ```
 wrote 8000 rows to data/raw/churn.csv (churn rate 52.4%)
@@ -445,7 +443,7 @@ wrote 8000 rows to data/raw/churn.csv (churn rate 52.4%)
 uv run dvc status
 ```
 
-انتظار: DVC می‌گوید فایل با pointer نمی‌خواند:
+Expected: DVC says the file does not match the pointer:
 
 ```
 data/raw/churn.csv.dvc:
@@ -461,7 +459,7 @@ uv run dvc add data/raw/churn.csv
 git diff data/raw/churn.csv.dvc
 ```
 
-انتظار: فقط دو خط md5 و size عوض شده است:
+Expected: only the two lines md5 and size changed:
 
 ```
 -- md5: 79921313c42d311a4e6cbd6c828c4839
@@ -470,13 +468,13 @@ git diff data/raw/churn.csv.dvc
 +  size: 320763
 ```
 
-(در خروجی واقعی پیش از هر خط `-` یا `+` یک خط با `@@` و چند خط بدون تغییر هم هست.) داده‌ی تازه را push کنید و تفاوت را ببینید:
+(In the real output, before each `-` or `+` line there is also a line with `@@` and a few unchanged lines.) Push the new data and look at the difference:
 
 ```bash
 uv run dvc push
 ```
 
-انتظار: فقط شیء جدید فرستاده می‌شود:
+Expected: only the new object is sent:
 
 ```
 1 file pushed
@@ -486,7 +484,7 @@ uv run dvc push
 uv run dvc diff --show-hash
 ```
 
-انتظار:
+Expected:
 
 ```
 Modified:
@@ -495,21 +493,21 @@ Modified:
 files summary: 1 modified
 ```
 
-<bdi dir="rtl">`dvc diff` نمی‌گوید کدام ردیف‌ها عوض شدند؛ فقط می‌گوید کدام فایل عوض شده و md5 قبل و بعد چه بود. تحلیل ردیف‌ها کار pandas است. حالا مدل را روی داده‌ی تازه بسازید:</bdi>
+`dvc diff` does not tell you which rows changed; it only tells you which file changed and what the md5 was before and after. Analyzing rows is the job of pandas. Now train the model on the new data:
 
 ```bash
 make train
 ```
 
-انتظار:
+Expected:
 
 ```
 {'roc_auc': 0.7493, 'f1': 0.6991}
 ```
 
-<bdi dir="rtl">AUC پایین آمد ولی f1 بالا رفت. دلیلش این است که نرخ ریزش از ۳۶٫۱٪ به ۵۲٫۴٪ رسیده و f1 به فراوانی کلاس مثبت حساس است. دو مدل روی دو توزیع مختلف را با یک عدد مقایسه نکنید.</bdi>
+AUC went down but f1 went up. The reason is that the churn rate went from 36.1% to 52.4%, and f1 is sensitive to how common the positive class is. Do not compare two models on two different distributions with a single number.
 
-<bdi dir="rtl">pointer جدید را commit و tag کنید:</bdi>
+Commit and tag the new pointer:
 
 ```bash
 git add data/raw/churn.csv.dvc
@@ -527,38 +525,38 @@ git tag -a data-v2 -m "dataset v2 (8000 rows, drift)"
 git tag -n1
 ```
 
-انتظار: tag `data-v2` هم اضافه شده است. در bucket باید دو شیء با دو اندازه‌ی متفاوت باشد:
+Expected: the tag `data-v2` is added too. In the bucket there must be two objects with two different sizes:
 
 ```bash
 uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 ls s3://dvc/ --recursive
 ```
 
-انتظار (تاریخ‌ها فرق دارند):
+Expected (the dates are different):
 
 ```
 2026-10-17 13:00:01     201202 store/files/md5/79/921313c42d311a4e6cbd6c828c4839
 2026-10-17 13:00:29     320763 store/files/md5/e0/be77bd53ec0f8feda77f6e779c4a3d
 ```
 
-> اگر نسخه‌ی ۲ را ساختید ولی tag نسخه‌ی ۱ را فراموش کرده بودید: با `git log --oneline` hash commit مربوط به `chore: add DVC remote on SeaweedFS` را پیدا کنید و روی همان tag بزنید: `git tag -a data-v1 -m "dataset v1 (5000 rows)" <hash>`.
+> If you created version 2 but forgot the version 1 tag: use `git log --oneline` to find the hash of the commit `chore: add DVC remote on SeaweedFS` and put the tag on it: `git tag -a data-v1 -m "dataset v1 (5000 rows)" <hash>`.
 
-## گام ۵ — زمان‌سفر، بازیابی و Pull Request (۱۷ دقیقه)
+## Step 5 — Time travel, recovery and Pull Request (17 min)
 
-### الف) بازگشت به نسخه‌ی ۱
+### a) Go back to version 1
 
-زمان‌سفر دو قدم است: Git اشاره‌گر را به commit قدیمی می‌برد، بعد DVC فایل داده را مطابق pointer آن commit عوض می‌کند. اگر قدم دوم را نزنید، فایل داده هنوز نسخه‌ی ۲ است.
+Time travel has two moves: Git moves the pointer to the old commit, then DVC changes the data file to match the pointer of that commit. If you skip the second move, the data file is still version 2.
 
 ```bash
 git checkout data-v1
 ```
 
-(Git پیام طولانی `detached HEAD` چاپ می‌کند؛ عادی است.)
+(Git prints a long `detached HEAD` message; this is normal.)
 
 ```bash
 uv run dvc checkout
 ```
 
-انتظار:
+Expected:
 
 ```
 M       data/raw/churn.csv
@@ -568,7 +566,7 @@ M       data/raw/churn.csv
 md5 -q data/raw/churn.csv
 ```
 
-انتظار: md5 نسخه‌ی ۱ برگشته است (روی لینوکس و WSL `md5sum data/raw/churn.csv`):
+Expected: the md5 of version 1 is back (on Linux and WSL use `md5sum data/raw/churn.csv`):
 
 ```
 79921313c42d311a4e6cbd6c828c4839
@@ -578,13 +576,13 @@ md5 -q data/raw/churn.csv
 make train
 ```
 
-انتظار: همان متریک گام ۴ برای نسخه‌ی ۱. این یعنی بازتولیدپذیری: همان کد، همان داده، همان عدد.
+Expected: the same metric as in Step 4 for version 1. This is reproducibility: the same code, the same data, the same number.
 
 ```
 {'roc_auc': 0.802, 'f1': 0.5969}
 ```
 
-به آخرین نسخه برگردید:
+Go back to the latest version:
 
 ```bash
 git checkout feature/dvc-data
@@ -598,15 +596,15 @@ uv run dvc checkout
 md5 -q data/raw/churn.csv
 ```
 
-انتظار:
+Expected:
 
 ```
 e0be77bd53ec0f8feda77f6e779c4a3d
 ```
 
-### ب) بازیابی بعد از «فاجعه»
+### b) Recovery after a "disaster"
 
-حالا فایل داده و cache را پاک می‌کنیم. چون پیش‌تر push کرده‌اید، با `dvc pull` همه‌چیز برمی‌گردد. **هشدار:** `rm` خطرناک است. فقط این دو مسیر را پاک کنید، هرگز با ستاره، و پیش از Enter مسیر را دوباره بخوانید.
+Now we delete the data file and the cache. Because you pushed earlier, `dvc pull` brings everything back. **Warning:** `rm` is dangerous. Delete only these two paths, never with a star, and read the path again before you press Enter.
 
 ```bash
 rm data/raw/churn.csv
@@ -620,7 +618,7 @@ rm -r .dvc/cache
 make train
 ```
 
-انتظار: خطا، چون داده نیست:
+Expected: an error, because the data is gone:
 
 ```
 FileNotFoundError: [Errno 2] No such file or directory: 'data/raw/churn.csv'
@@ -631,7 +629,7 @@ make: *** [train] Error 1
 uv run dvc status
 ```
 
-انتظار:
+Expected:
 
 ```
 data/raw/churn.csv.dvc:
@@ -643,7 +641,7 @@ data/raw/churn.csv.dvc:
 uv run dvc pull
 ```
 
-انتظار:
+Expected:
 
 ```
 A       data/raw/churn.csv
@@ -654,21 +652,21 @@ A       data/raw/churn.csv
 make train
 ```
 
-انتظار:
+Expected:
 
 ```
 {'roc_auc': 0.7493, 'f1': 0.6991}
 ```
 
-> <bdi dir="rtl">cache پاک‌شده فقط نسخه‌ی ۲ را دوباره گرفت. اگر بعداً دوباره به `data-v1` رفتید و `dvc checkout` خطا داد، بزنید `uv run dvc pull`.</bdi>
+> The deleted cache fetched only version 2 again. If you go back to `data-v1` later and `dvc checkout` gives an error, run `uv run dvc pull`.
 
-### ج) Pull Request و tag
+### c) Pull Request and tag
 
 ```bash
 git push -u origin feature/dvc-data
 ```
 
-پیش از push، hook مرحله‌ی pre-push تست‌ها را اجرا می‌کند (`pytest ... Passed`). در Gitea Pull Request از `feature/dvc-data` به `main` بسازید. در توضیح بنویسید چه کردید و چرا (DVC، دو نسخه‌ی داده، remote روی SeaweedFS، متریک هر نسخه). چهار commit این جلسه را در صفحه می‌بینید. بعد **Create merge commit** را بزنید.
+Before the push, the pre-push hook runs the tests (`pytest ... Passed`). In Gitea, create a Pull Request from `feature/dvc-data` to `main`. In the description, write what you did and why (DVC, two data versions, the remote on SeaweedFS, the metric of each version). You will see this session's four commits on the page. Then click **Create merge commit**.
 
 ```bash
 git switch main && git pull
@@ -678,25 +676,25 @@ git switch main && git pull
 git tag -a v0.2.0 -m "Session 4: DVC"
 ```
 
-<bdi dir="rtl">tagهای داده فقط با `--tags` به Gitea می‌روند:</bdi>
+Data tags go to Gitea only with `--tags`:
 
 ```bash
 git push origin --tags
 ```
 
-انتظار: سه `[new tag]` برای `data-v1`، `data-v2` و `v0.2.0`.
+Expected: three `[new tag]` lines for `data-v1`, `data-v2` and `v0.2.0`.
 
-در Gitea بخش Releases/Tags را باز کنید و داخل `data/raw` ببینید: فقط `.gitignore` و `churn.csv.dvc` هست و فایل csv نیست. داده فقط در SeaweedFS است.
+In Gitea, open the Releases/Tags section and look inside `data/raw`: there is only `.gitignore` and `churn.csv.dvc`, and no csv file. The data is only in SeaweedFS.
 
 ---
 
-## بررسی پایان کار
+## Definition of Done
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s04
 ```
 
-انتظار:
+Expected:
 
 ```
 [PASS] data/raw/churn.csv.dvc and data/raw/.gitignore are committed; churn.csv itself is NOT in Git
@@ -713,7 +711,7 @@ git push origin --tags
 s04: 9/9 checks passed
 ```
 
-بررسی دستی (اگر خواستید خودتان ببینید):
+Manual checks (if you want to see for yourself):
 
 ```bash
 git ls-files data
@@ -731,19 +729,19 @@ git grep -n "mlops-lab-secret" || echo "no secret in tracked files"
 git tag -n1
 ```
 
-خروجی `verify.sh` را همراه با تکلیف برای مدرس بفرستید. تکلیف در [HOMEWORK.md](HOMEWORK.md) است.
+Send the output of `verify.sh` to the instructor together with your homework. The homework is in [HOMEWORK.md](HOMEWORK.md).
 
-### اگر عقب ماندید
+### If you are behind
 
-- پس از گام ۲ عقب هستید: دو دستور `dvc remote modify --local` و `dvc push` گام ۳ را بزنید و از گام ۴ ادامه دهید.
-- پس از گام ۴ عقب هستید: گام ۵ را از `git checkout data-v1` شروع کنید.
+- If you are behind after Step 2: run the two `dvc remote modify --local` commands and `dvc push` from Step 3, and continue from Step 4.
+- If you are behind after Step 4: start Step 5 from `git checkout data-v1`.
 
-### همکار تازه‌وارد (clone تازه)
+### A new teammate (fresh clone)
 
-در یک clone تازه فقط pointer هست. برای گرفتن داده باید رمز محلی بدهید (فایل `.env` در Git نیست و باید خودتان بسازید):
+In a fresh clone there is only the pointer. To get the data, you must set the local secret (the `.env` file is not in Git, so you must create it yourself):
 
 ```bash
-git clone http://localhost:3000/<نام-کاربری>/churn-mlops.git ~/work/churn-clone && cd ~/work/churn-clone
+git clone http://localhost:3000/<your-username>/churn-mlops.git ~/work/churn-clone && cd ~/work/churn-clone
 ```
 
 ```bash
@@ -766,37 +764,35 @@ uv run dvc remote modify --local storage secret_access_key "$AWS_SECRET_ACCESS_K
 uv run dvc pull
 ```
 
-بدون دو دستور `--local` خطای `403 Forbidden` می‌گیرید.
+Without the two `--local` commands you get a `403 Forbidden` error.
 
-## عیب‌یابی
+## Troubleshooting
 
-| نشانه | علت | راه‌حل |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| `ERROR: bad DVC file name ... is git-ignored` | قاعده‌ی `data/` در `.gitignore` جلسه‌ی ۱ | `git check-ignore -v data/raw/churn.csv.dvc`، سپس خط را پاک کنید (گام ۲) |
-| `ERROR: failed to initiate DVC ... is not tracked by any supported SCM tool` | داخل مخزن Git نیستید | `cd ~/work/churn-mlops` |
-| `ERROR: failed to initiate DVC - '.dvc' exists. Use -f to force` | `dvc init` را دوباره زده‌اید | مشکلی نیست؛ ادامه دهید |
-| `docker compose ps` خطا می‌دهد | Docker خاموش است | روی مک `colima start`، بعد `docker compose up -d seaweedfs` |
-| `uv add` خطا می‌دهد | اینترنت یا بسته‌ی آفلاین نیست | نسخه را دقیق همین بنویسید: `dvc[s3]==3.67.1` |
-| `Forbidden: An error occurred (403) when calling the HeadObject operation` | کلید یا رمز در `.dvc/config.local` نیست یا اشتباه است | `set -a; source .env; set +a` و دو دستور `dvc remote modify --local` را دوباره بزنید |
-| `Could not connect to the endpoint URL` | پورت یا نشانی `endpointurl` اشتباه است یا SeaweedFS خاموش است | نشانی در پیام هست؛ `uv run dvc remote modify storage endpointurl "$S3_ENDPOINT_URL"` (بدون `--local`) |
-| `no remote specified ... Create a default remote with dvc remote add -d` | remote ساخته نشده یا `-d` را فراموش کرده‌اید | `uv run dvc remote add -d storage s3://dvc/store` |
-| hook `block hard-coded secrets` با `Failed` و `.dvc/config:7` | رمز را بدون `--local` نوشته‌اید | `uv run dvc remote modify storage --unset secret_access_key`، دوباره `git add .dvc/config`، رمز را با `--local` بدهید |
-| بعد از push چیزی در bucket نیست | `s3 ls` بدون `--recursive` فقط سطح اول را نشان می‌دهد | `s3 ls s3://dvc/ --recursive` |
-| `churn.csv` در `git status` دیده می‌شود | فراموش کرده‌اید `data/raw/.gitignore` را add کنید | `git add data/raw/.gitignore` و commit |
-| `The following paths are ignored` موقع `git add` | `git add data/raw/churn.csv` زده‌اید | فایل داده را add نکنید؛ pointer را add کنید |
-| `dvc status` بعد از `make data` تغییری نشان نمی‌دهد | به‌جای دستور نسخه‌ی ۲ دوباره `make data` زده‌اید (نسخه‌ی ۱ با همان md5 ساخته می‌شود) | `uv run python scripts/make_dataset.py --rows 8000 --drift` |
-| commit خالی بعد از ساخت نسخه‌ی ۲ | `dvc add` را فراموش کرده‌اید | `uv run dvc add data/raw/churn.csv`، سپس `git diff` |
-| بعداً `dvc pull` برای نسخه‌ی ۲ خطای فایل گمشده می‌دهد | `dvc push` را نزده‌اید | `uv run dvc push` (در bucket باید دو شیء باشد) |
-| عددتان با جدول فرق دارد | رشته‌ی فرمان (`rows`، `seed`) را عوض کرده‌اید | md5 خودتان را در دو جا مقایسه کنید، نه عدد جدول |
-| `git checkout` به‌خاطر تغییرات commit‌نشده شکایت می‌کند | فایل‌هایتان commit نیست | اول commit یا `git stash` |
-| بعد از `git checkout data-v1` متریک هنوز `0.7493` است | `dvc checkout` را نزده‌اید | `uv run dvc checkout` |
-| `dvc checkout` خطای `Can't remove the following unsaved files` | فایل داده را دستی عوض کرده و add نکرده‌اید | اگر ارزشی ندارد: `uv run dvc checkout --force` |
-| پس از حذف cache، `dvc checkout` برای `data-v1` خطا می‌دهد | cache فقط نسخه‌ی ۲ را دوباره گرفته است | `uv run dvc pull` |
-| push رد می‌شود چون pytest در hook شکست خورد | آزمون‌ها سبز نیستند | خروجی را بخوانید و درست کنید؛ `--no-verify` راه‌حل نیست |
-| `v0.2.0` روی commit اشتباه خورده | بعد از merge، `git pull` نزده بودید | tag را پاک کنید (`git tag -d v0.2.0`)، `git pull`، دوباره tag بزنید |
-| `verify.sh s04`: tag در Gitea نیست | tagها push نشده‌اند | `git push origin --tags` |
-| روی detached HEAD تغییری commit کرده‌اید | بعد از `git checkout data-v1` کار کرده‌اید | برای نگه‌داشتن: `git switch -c نام-شاخه`؛ وگرنه رها کنید |
+| `ERROR: bad DVC file name ... is git-ignored` | The `data/` rule in the Session 1 `.gitignore` | `git check-ignore -v data/raw/churn.csv.dvc`, then delete that line (Step 2) |
+| `ERROR: failed to initiate DVC ... is not tracked by any supported SCM tool` | You are not inside a Git repository | `cd ~/work/churn-mlops` |
+| `ERROR: failed to initiate DVC - '.dvc' exists. Use -f to force` | You ran `dvc init` again | No problem; continue |
+| `docker compose ps` gives an error | Docker is not running | On a Mac run `colima start`, then `docker compose up -d seaweedfs` |
+| `uv add` gives an error | No internet, or the offline package is missing | Write exactly this version: `dvc[s3]==3.67.1` |
+| `Forbidden: An error occurred (403) when calling the HeadObject operation` | The key or secret is missing or wrong in `.dvc/config.local` | Run `set -a; source .env; set +a` and the two `dvc remote modify --local` commands again |
+| `Could not connect to the endpoint URL` | The port or address of `endpointurl` is wrong, or SeaweedFS is stopped | The address is in the message; run `uv run dvc remote modify storage endpointurl "$S3_ENDPOINT_URL"` (without `--local`) |
+| `no remote specified ... Create a default remote with dvc remote add -d` | The remote was not created, or you forgot `-d` | `uv run dvc remote add -d storage s3://dvc/store` |
+| Hook `block hard-coded secrets` shows `Failed` and `.dvc/config:7` | You wrote the secret without `--local` | `uv run dvc remote modify storage --unset secret_access_key`, run `git add .dvc/config` again, then set the secret with `--local` |
+| Nothing in the bucket after the push | `s3 ls` without `--recursive` shows only the top level | `s3 ls s3://dvc/ --recursive` |
+| `churn.csv` appears in `git status` | You forgot to add `data/raw/.gitignore` | `git add data/raw/.gitignore` and commit |
+| `The following paths are ignored` when running `git add` | You ran `git add data/raw/churn.csv` | Do not add the data file; add the pointer |
+| `dvc status` shows no change after `make data` | You ran `make data` again instead of the version 2 command (it creates version 1 with the same md5) | `uv run python scripts/make_dataset.py --rows 8000 --drift` |
+| Empty commit after creating version 2 | You forgot `dvc add` | `uv run dvc add data/raw/churn.csv`, then `git diff` |
+| Later, `dvc pull` for version 2 gives a missing file error | You did not run `dvc push` | `uv run dvc push` (there must be two objects in the bucket) |
+| Your number is different from the table | You changed the command arguments (`rows`, `seed`) | Compare your own md5 in two places, not the number in the table |
+| `git checkout` complains about uncommitted changes | Your files are not committed | Commit first, or use `git stash` |
+| After `git checkout data-v1` the metric is still `0.7493` | You did not run `dvc checkout` | `uv run dvc checkout` |
+| `dvc checkout` gives the error `Can't remove the following unsaved files` | You changed the data file by hand and did not add it | If it has no value: `uv run dvc checkout --force` |
+| After deleting the cache, `dvc checkout` for `data-v1` gives an error | The cache fetched only version 2 again | `uv run dvc pull` |
+| The push is rejected because pytest failed in the hook | The tests are not green | Read the output and fix it; `--no-verify` is not a fix |
+| `v0.2.0` landed on the wrong commit | You did not run `git pull` after the merge | Delete the tag (`git tag -d v0.2.0`), run `git pull`, tag again |
+| `verify.sh s04`: the tag is not on Gitea | The tags were not pushed | `git push origin --tags` |
+| You committed changes on a detached HEAD | You worked after `git checkout data-v1` | To keep them: `git switch -c <branch-name>`; otherwise leave them |
 
-جلسه‌ی بعد روی همین داده و همین remote ساخته می‌شود: SeaweedFS را خاموش نکنید و `docker compose down -v` نزنید.
-
-</div>
+The next session builds on this same data and this same remote: do not stop SeaweedFS, and do not run `docker compose down -v`.

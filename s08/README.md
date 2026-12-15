@@ -1,15 +1,13 @@
-<div dir="rtl">
+# Session 8 Lab — An Inference Service with FastAPI
 
-# آزمایشگاه جلسه‌ی ۸ — سرویس استنتاج (Inference) با FastAPI
+In this lab you put the model `models:/churn@champion`, which you created in the Model Registry in Session 7, behind an **API**, so that any program (a browser, `curl`, another service) can get the churn probability of a customer with one HTTP request. You control the input with a **contract** (pydantic), return errors with the right codes (422 and 503), write structured logs (JSON), and build a `/metrics` page that Session 13 (Prometheus) reads.
 
-در این آزمایشگاه مدل `models:/churn@champion` را که در جلسه‌ی ۷ در Model Registry ساختید، پشت یک **API** می‌گذارید تا هر برنامه‌ای (مرورگر، `curl`، یک سرویس دیگر) با یک درخواست HTTP احتمال churn یک مشتری را بگیرد. ورودی را با یک **قرارداد** (pydantic) کنترل می‌کنید، خطا را با کد درست (۴۲۲ و ۵۰۳) برمی‌گردانید، لاگ ساخت‌یافته (JSON) می‌نویسید و یک صفحه‌ی `/metrics` می‌سازید که جلسه‌ی ۱۳ (Prometheus) از آن می‌خواند.
+Approximate time: 75 minutes.
 
-زمان تقریبی: ۷۵ دقیقه.
+## Before you start
 
-## پیش از شروع
-
-1. پروژه‌ی جلسه‌ی ۷ سالم باشد: `main` شامل tag `v0.5.0` است و Registry مدل `churn` را با `@champion` دارد (`docker compose down -v` نزده باشید).
-2. مخزن دوره را به‌روز کنید و مسیر این پوشه را نگه دارید:
+1. Your Session 7 project must be healthy: `main` contains the tag `v0.5.0`, and the Registry has the model `churn` with `@champion` (you must not have run `docker compose down -v`).
+2. Update the course repo and keep the path of this folder in a variable:
 
 ```bash
 git -C ~/mlops-lab pull
@@ -19,7 +17,7 @@ git -C ~/mlops-lab pull
 K=~/mlops-lab/s08
 ```
 
-3. سرویس‌ها را روشن کنید:
+3. Start the services:
 
 ```bash
 cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow
@@ -29,52 +27,52 @@ cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow
 curl -s http://localhost:5050/health
 ```
 
-انتظار: `OK`
+Expected: `OK`
 
-در این جلسه **دو ترمینال** لازم دارید. ترمینال ۱ برای کار اصلی است و ترمینال ۲ فقط سرور API را اجرا می‌کند (تا وقتی سرور روشن است آن ترمینال مشغول است). هر دو در پوشه‌ی `~/work/churn-mlops` کار می‌کنند، مگر جایی که گفته شده. اگر ترمینال را بستید، خط `K=...` و دستور `source` گام ۱ را دوباره بزنید. دانشجوهای Windows همه‌ی دستورها را داخل WSL Ubuntu اجرا کنند، نه PowerShell.
+In this session you need **two terminals**. Terminal 1 is for the main work, and terminal 2 only runs the API server (that terminal is busy as long as the server is running). Both work in the `~/work/churn-mlops` folder unless said otherwise. If you close a terminal, run the `K=...` line and the `source` command from Step 1 again. Windows users run every command inside Ubuntu (WSL2), not PowerShell.
 
-## مفهوم‌ها در یک نگاه
+## Concepts at a glance
 
-| واژه | معنی |
+| Term | Meaning |
 | --- | --- |
-| API | راهی که برنامه‌ها با هم حرف می‌زنند؛ اینجا یک «در» روی شبکه که مدل پشت آن است |
-| REST | سبک ساده‌ی API روی HTTP: آدرس (`/predict`)، روش (`GET` برای خواندن، `POST` برای فرستادن داده) و جواب JSON |
-| endpoint | یک آدرس مشخص از API، مثل `/health` یا `/predict` |
-| FastAPI | کتابخانه‌ی پایتون برای ساختن API؛ مستندات تعاملی را خودش در `/docs` می‌سازد |
-| uvicorn | برنامه‌ای که کد FastAPI را اجرا می‌کند و به پورت گوش می‌دهد |
-| pydantic | کتابخانه‌ای که شکل و نوع ورودی را کنترل می‌کند؛ ورودی غلط، پیش از رسیدن به مدل رد می‌شود |
-| قرارداد ورودی | کلاس `Customer` در `api.py`؛ باید با signature مدل (جلسه‌ی ۷) هم‌خوان باشد |
-| `422` | کد HTTP برای «درخواست شکل درستی ندارد»؛ تقصیر فرستنده است |
-| `503` | کد HTTP برای «سرویس فعلاً نمی‌تواند جواب دهد»؛ اینجا یعنی مدل بار نشده |
-| liveness (`/health`) | «برنامه زنده است؟» همیشه `ok` برمی‌گرداند، حتی اگر مدل بار نشده باشد |
-| readiness (`/ready`) | «برنامه آماده‌ی کار است؟» فقط وقتی مدل بار شده `200` می‌دهد؛ در جلسه‌ی ۱۱ Kubernetes با آن ترافیک را هدایت می‌کند |
-| لاگ ساخت‌یافته | هر خط لاگ یک شیء JSON است (`event`، `status`، `ms`، …)؛ جست‌وجو و جمع‌آوری آن آسان است |
-| `/metrics` | شمارنده‌ها و زمان‌ها با قالب Prometheus؛ جلسه‌ی ۱۳ آن را می‌خواند |
+| API | The way programs talk to each other; here, a "door" on the network with the model behind it |
+| REST | A simple style of API over HTTP: an address (`/predict`), a method (`GET` to read, `POST` to send data) and a JSON answer |
+| endpoint | One specific address of the API, such as `/health` or `/predict` |
+| FastAPI | A Python library for building APIs; it creates interactive documentation at `/docs` by itself |
+| uvicorn | The program that runs the FastAPI code and listens on a port |
+| pydantic | A library that checks the shape and type of the input; wrong input is rejected before it reaches the model |
+| input contract | The `Customer` class in `api.py`; it must match the model signature (Session 7) |
+| `422` | The HTTP code for "the request has the wrong shape"; the sender's fault |
+| `503` | The HTTP code for "the service cannot answer right now"; here it means the model is not loaded |
+| liveness (`/health`) | "Is the program alive?" It always returns `ok`, even if the model is not loaded |
+| readiness (`/ready`) | "Is the program ready to work?" It returns `200` only when the model is loaded; in Session 11 Kubernetes uses it to route traffic |
+| structured log | Each log line is a JSON object (`event`, `status`, `ms`, ...); it is easy to search and collect |
+| `/metrics` | Counters and timings in the Prometheus format; Session 13 reads them |
 
-یک نکته‌ی مهم: سرویس alias یعنی `@champion` را **فقط یک بار، هنگام روشن شدن** به شماره‌ی نسخه تبدیل می‌کند و مدل را در حافظه نگه می‌دارد. پس اگر بعداً `@champion` به نسخه‌ی دیگری برود، سرویسی که روشن است همان مدل قبلی را نشان می‌دهد تا دوباره راه‌اندازی شود. این را در گام ۴ و تکلیف می‌بینید.
+One important point: the service turns the alias `@champion` into a version number **only once, when it starts**, and keeps the model in memory. So if `@champion` moves to another version later, a running service keeps showing the old model until it is started again. You see this in Step 4 and in the homework.
 
-## نتیجه‌ی نهایی
+## End result
 
-- <bdi dir="rtl">API روی `http://localhost:8000` با آدرس‌های `/health`، `/ready`، `/model-info`، `/predict`، `/metrics` و `/docs`</bdi>
-- ورودی غلط جواب `422` می‌گیرد و وقتی مدل بار نشده جواب `503`
-- یازده آزمون API که بدون سرور اجرا می‌شوند
-- کد در Git با tag نسخه‌ی `v0.6.0`
+- An API on `http://localhost:8000` with the addresses `/health`, `/ready`, `/model-info`, `/predict`, `/metrics` and `/docs`
+- Wrong input gets `422`, and when the model is not loaded the answer is `503`
+- Eleven API tests that run without a server
+- The code in Git with the release tag `v0.6.0`
 
-## فایل‌های این پوشه
+## Files in this folder
 
-| فایل | مقصد در پروژه | کار |
+| File | Destination in project | Purpose |
 | --- | --- | --- |
-| `churn/api.py` | `src/churn/` | خود API: قرارداد `Customer`، بار کردن مدل، endpointها، لاگ JSON و `/metrics` |
-| `scripts/check_contract.py` | `scripts/` | مقایسه‌ی `Customer` با signature مدل `@champion` |
-| `tests/test_api.py` | `tests/` | یازده آزمون (بدون نیاز به سرور) |
-| `examples/` | ریشه‌ی پروژه | سه نمونه‌ی ورودی JSON: `customer.json`، `loyal_customer.json`، `bad_customer.json` |
-| `Makefile` | ریشه‌ی پروژه | هدف‌های تازه‌ی `contract` و `serve` |
+| `churn/api.py` | `src/churn/` | The API itself: the `Customer` contract, model loading, endpoints, JSON logs and `/metrics` |
+| `scripts/check_contract.py` | `scripts/` | Compares `Customer` with the signature of the `@champion` model |
+| `tests/test_api.py` | `tests/` | Eleven tests (no server needed) |
+| `examples/` | project root | Three example JSON inputs: `customer.json`, `loyal_customer.json`, `bad_customer.json` |
+| `Makefile` | project root | New targets `contract` and `serve` |
 
-توضیح خط‌به‌خط کد این جلسه به فارسی: [CODE.md](CODE.md) (در VS Code با Ctrl+Shift+V یا در GitHub باز کنید).
+Line-by-line explanation of this session's code: [CODE.md](CODE.md) (open it in VS Code with Ctrl+Shift+V, or on GitHub).
 
 ---
 
-## گام ۱ — وضعیت شروع و وابستگی‌ها (۱۰ دقیقه)
+## Step 1 — Starting state and dependencies (10 min)
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull
@@ -84,7 +82,7 @@ cd ~/work/churn-mlops && git switch main && git pull
 git switch -c feature/inference-api
 ```
 
-متغیرهای `.env` را در این ترمینال بار کنید (نشانی MLflow و تنظیم دانلود مدل در آن است):
+Load the `.env` variables in this terminal (the MLflow address and the model download setting are in it):
 
 ```bash
 set -a; source .env; set +a
@@ -94,27 +92,27 @@ set -a; source .env; set +a
 git describe --tags
 ```
 
-انتظار: `v0.5.0` (اگر تکلیف جلسه‌ی ۷ را merge کرده‌اید چیزی مثل `v0.5.0-2-g1a2b3c4` می‌بینید؛ مشکلی نیست)
+Expected: `v0.5.0` (if you merged the Session 7 homework, you see something like `v0.5.0-2-g1a2b3c4`; that is fine)
 
-حالا کتابخانه‌ها را به پروژه اضافه کنید:
+Now add the libraries to the project:
 
 ```bash
 uv add fastapi==0.143.2 uvicorn==0.54.0 prometheus-fastapi-instrumentator==8.1.0
 ```
 
-انتظار: `Installed 3 packages` (در سیستم شما ممکن است تعداد یا ترتیب فرق کند).
+Expected: `Installed 3 packages` (on your machine the number or order may be different).
 
-<bdi dir="rtl">`fastapi` و `uvicorn` از پیش نصب بودند، چون خود MLflow به آن‌ها وابسته است. `uv add` فقط نسخه‌ی آن‌ها را در `pyproject.toml` و `uv.lock` **قفل (pin)** می‌کند تا پروژه‌ی شما به MLflow وابسته نماند و همه‌ی دانشجوها یک نسخه داشته باشند. کتابخانه‌ی تازه فقط `prometheus-fastapi-instrumentator` (و `prometheus-client` همراه آن) است.</bdi>
+`fastapi` and `uvicorn` were already installed, because MLflow itself depends on them. `uv add` only **pins** their version in `pyproject.toml` and `uv.lock`, so that your project does not depend on MLflow for them and all students have the same version. The only new library is `prometheus-fastapi-instrumentator` (and `prometheus-client`, which comes with it).
 
-کتابخانه‌ی آزمون را به‌عنوان وابستگی توسعه اضافه کنید:
+Add the test library as a development dependency:
 
 ```bash
 uv add --dev httpx2==2.13.1
 ```
 
-چرا `httpx2` و نه `httpx`؟ آزمون‌های FastAPI با `TestClient` بدون سرور واقعی درخواست می‌فرستند و این کار به یک کتابخانه‌ی HTTP نیاز دارد. نسخه‌ی جدید Starlette اول `httpx2` را می‌خواهد؛ اگر فقط `httpx` نصب باشد آزمون‌ها پاس می‌شوند ولی هشدار `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead.` چاپ می‌شود.
+Why `httpx2` and not `httpx`? FastAPI tests with `TestClient` send requests without a real server, and this needs an HTTP library. The new version of Starlette asks for `httpx2` first. If only `httpx` is installed, the tests pass but print the warning `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead.`
 
-فایل‌های آماده را کپی کنید:
+Copy the ready-made files:
 
 ```bash
 cp $K/churn/api.py src/churn/
@@ -136,30 +134,30 @@ cp -r $K/examples .
 cp $K/Makefile .
 ```
 
-> اگر به `Makefile` خودتان هدف دیگری اضافه کرده‌اید، فقط دو هدف تازه (`contract` و `serve`) و خط `PORT ?= 8000` را از فایل جدید به آن اضافه کنید.
+> If you added another target to your own `Makefile`, add only the two new targets (`contract` and `serve`) and the line `PORT ?= 8000` from the new file to it.
 
-## گام ۲ — قرارداد ورودی (۱۵ دقیقه)
+## Step 2 — The input contract (15 min)
 
-فایل `src/churn/api.py` را در ویرایشگر باز کنید و کلاس `Customer` را پیدا کنید. هر فیلد یک ستون ورودی مدل است و محدودیتش را دارد:
+Open the file `src/churn/api.py` in your editor and find the `Customer` class. Each field is one input column of the model and has its own limit:
 
-| فیلد | نوع | محدودیت |
+| Field | Type | Limit |
 | --- | --- | --- |
-| `tenure_months` | عدد | بین ۰ تا ۱۲۰ |
-| `monthly_charges` | عدد | بزرگ‌تر از ۰ و تا ۵۰۰ |
-| `contract` | یکی از چند مقدار | `month-to-month`، `one-year`، `two-year` |
-| `internet_service` | یکی از چند مقدار | `dsl`، `fiber`، `none` |
-| `payment_method` | یکی از چند مقدار | `card`، `bank_transfer`، `cash` |
-| `support_calls` | عدد صحیح | بین ۰ تا ۵۰ |
+| `tenure_months` | number | between 0 and 120 |
+| `monthly_charges` | number | greater than 0 and up to 500 |
+| `contract` | one of several values | `month-to-month`, `one-year`, `two-year` |
+| `internet_service` | one of several values | `dsl`, `fiber`, `none` |
+| `payment_method` | one of several values | `card`, `bank_transfer`, `cash` |
+| `support_calls` | integer | between 0 and 50 |
 
-دو نکته: فیلد اضافه (مثل `discount`) رد می‌شود (`extra="forbid"`)، و مقدارهای مجاز همان‌هایی هستند که `make_dataset.py` تولید می‌کند؛ مدل هرگز دسته‌ای (category) ندیده که اینجا مجاز نباشد.
+Two points: an extra field (such as `discount`) is rejected (`extra="forbid"`), and the allowed values are exactly the ones `make_dataset.py` generates; the model has never seen a category that is not allowed here.
 
-قرارداد API باید با signature مدل یکی باشد، وگرنه مدل ستون ناشناخته می‌گیرد. این را خودکار بررسی کنید:
+The API contract must be the same as the model signature, otherwise the model receives an unknown column. Check this automatically:
 
 ```bash
 make contract
 ```
 
-انتظار (حدود ۶ ثانیه):
+Expected (about 6 seconds):
 
 ```
   tenure_months    double
@@ -171,15 +169,15 @@ make contract
 contract OK: Customer matches the signature of models:/churn@champion
 ```
 
-اسکریپت signature مدل `@champion` را از Registry می‌خواند و نام و نوع هر ستون را با `Customer` مقایسه می‌کند. در صورت اختلاف، پیامی مثل `field 'support_calls' is int, signature says double` چاپ می‌کند و با خطا تمام می‌شود.
+The script reads the signature of the `@champion` model from the Registry and compares the name and type of every column with `Customer`. If there is a difference, it prints a message like `field 'support_calls' is int, signature says double` and ends with an error.
 
-در مرورگر `http://localhost:5050/#/models` را باز کنید، روی `churn` و بعد روی نسخه‌ای که `@champion` دارد کلیک کنید و بخش **Schema** را با جدول بالا مقایسه کنید: همان شش ستون با همان نوع‌ها.
+In your browser open `http://localhost:5050/#/models`, click `churn`, then click the version that has `@champion`, and compare the **Schema** section with the table above: the same six columns with the same types.
 
-## گام ۳ — روشن کردن سرویس (۲۰ دقیقه)
+## Step 3 — Start the service (20 min)
 
-### ۳-۱. ترمینال ۲: سرور
+### 3-1. Terminal 2: the server
 
-یک ترمینال تازه باز کنید (در Windows یک تب WSL Ubuntu تازه) و این‌ها را بزنید:
+Open a new terminal (in Windows, a new WSL Ubuntu tab) and run these:
 
 ```bash
 cd ~/work/churn-mlops
@@ -193,7 +191,7 @@ set -a; source .env; set +a
 make serve
 ```
 
-انتظار (۷ تا ۱۰ ثانیه صبر کنید؛ شماره‌ی process و `run_id` و زمان در سیستم شما فرق دارند):
+Expected (wait 7 to 10 seconds; the process number, the `run_id` and the time are different on your machine):
 
 ```
 uv run uvicorn churn.api:app --host 127.0.0.1 --port 8000 --no-access-log
@@ -204,99 +202,99 @@ INFO:     Application startup complete.
 INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
 ```
 
-خط JSON با `"event": "model_loaded"` یعنی مدل از Registry بار شد. این ترمینال را باز نگه دارید؛ لاگ هر درخواست اینجا چاپ می‌شود.
+The JSON line with `"event": "model_loaded"` means the model was loaded from the Registry. Keep this terminal open; the log of every request is printed here.
 
-### ۳-۲. ترمینال ۱: درخواست‌ها
+### 3-2. Terminal 1: requests
 
-به ترمینال ۱ برگردید (همان که در `~/work/churn-mlops` است). اول دو endpoint ساده:
+Go back to terminal 1 (the one in `~/work/churn-mlops`). First two simple endpoints:
 
 ```bash
 curl -s localhost:8000/health
 ```
 
-انتظار: `{"status":"ok"}`
+Expected: `{"status":"ok"}`
 
 ```bash
 curl -s localhost:8000/ready
 ```
 
-انتظار: `{"status":"ready","model_version":"3"}`
+Expected: `{"status":"ready","model_version":"3"}`
 
 ```bash
 curl -s localhost:8000/model-info
 ```
 
-انتظار (`run_id` در سیستم شما فرق دارد):
+Expected (the `run_id` is different on your machine):
 
 ```
 {"uri":"models:/churn@champion","name":"churn","version":"3","run_id":"8767408e88244b22b8684704c464feea","threshold":0.5}
 ```
 
-حالا پیش‌بینی. مشتری اول تازه‌وارد است، قرارداد ماه‌به‌ماه دارد و زیاد با پشتیبانی تماس گرفته:
+Now a prediction. The first customer is new, has a month-to-month contract and has called support many times:
 
 ```bash
 curl -s -X POST localhost:8000/predict -H 'Content-Type: application/json' -d @examples/customer.json
 ```
 
-انتظار:
+Expected:
 
 ```
 {"churn_probability":0.9032,"churn":true,"threshold":0.5,"model_version":"3"}
 ```
 
-مشتری دوم وفادار است (قرارداد دوساله، بدون تماس):
+The second customer is loyal (a two-year contract, no calls):
 
 ```bash
 curl -s -X POST localhost:8000/predict -H 'Content-Type: application/json' -d @examples/loyal_customer.json
 ```
 
-انتظار:
+Expected:
 
 ```
 {"churn_probability":0.0142,"churn":false,"threshold":0.5,"model_version":"3"}
 ```
 
-<bdi dir="rtl">`churn` برابر `true` است وقتی احتمال از `threshold` بیشتر باشد؛ همان قاعده‌ی `evaluate.py`. اگر عددهای شما کمی فرق دارد، نسخه‌ی `@champion` شما با نمونه‌ی مدرس یکی نیست؛ مشکلی نیست.</bdi>
+`churn` is `true` when the probability is greater than `threshold`; this is the same rule as in `evaluate.py`. If your numbers are slightly different, your `@champion` version is not the same as the instructor's sample; that is fine.
 
-به ترمینال ۲ نگاه کنید. برای هر درخواست یک خط `request` (با `status` و زمان به میلی‌ثانیه) و برای هر پیش‌بینی یک خط `prediction` آمده است. نمونه:
+Look at terminal 2. For every request there is a `request` line (with `status` and the time in milliseconds), and for every prediction there is a `prediction` line. Example:
 
 ```
 {"ts": "2026-10-16 21:29:07,260", "level": "INFO", "event": "prediction", "version": "3", "proba": 0.9032}
 {"ts": "2026-10-16 21:29:07,261", "level": "INFO", "event": "request", "method": "POST", "path": "/predict", "status": 200, "ms": 161.6}
 ```
 
-اولین پیش‌بینی کندتر است (حدود ۱۶۰ میلی‌ثانیه، گرم شدن) و بعدی‌ها حدود ۳ میلی‌ثانیه.
+The first prediction is slower (about 160 milliseconds, a warm-up) and the next ones take about 3 milliseconds.
 
-### ۳-۳. مستندات تعاملی
+### 3-3. Interactive documentation
 
-در مرورگر `http://localhost:8000/docs` را باز کنید. FastAPI این صفحه (Swagger UI) را از روی قرارداد `Customer` خودش ساخته است. روی `POST /predict` کلیک کنید، **Try it out** را بزنید (نمونه‌ی مشتری از قبل پر شده)، یکی دو مقدار را عوض کنید (مثلاً `contract` را `two-year` کنید) و **Execute** را بزنید. جواب و کد `200` را زیر آن می‌بینید. بخش **Schemas** در پایین صفحه فهرست مقدارهای مجاز `contract` را نشان می‌دهد. دوباره به ترمینال ۲ نگاه کنید: همین درخواست هم لاگ شده است.
+In your browser open `http://localhost:8000/docs`. FastAPI built this page (Swagger UI) from your `Customer` contract by itself. Click `POST /predict`, click **Try it out** (a sample customer is already filled in), change one or two values (for example set `contract` to `two-year`) and click **Execute**. Below it you see the answer and the code `200`. The **Schemas** section at the bottom of the page shows the list of allowed values for `contract`. Look at terminal 2 again: this request was logged too.
 
-## گام ۴ — خطا و مشاهده‌پذیری (۱۵ دقیقه)
+## Step 4 — Errors and observability (15 min)
 
-### ۴-۱. ورودی غلط: ۴۲۲
+### 4-1. Wrong input: 422
 
-فایل `examples/bad_customer.json` دو اشتباه دارد: `contract` برابر `weekly` است و `support_calls` برابر `1.5` (کسری). در ترمینال ۱:
+The file `examples/bad_customer.json` has two mistakes: `contract` is `weekly` and `support_calls` is `1.5` (a fraction). In terminal 1:
 
 ```bash
 curl -s -w '\nHTTP %{http_code}\n' -X POST localhost:8000/predict -H 'Content-Type: application/json' -d @examples/bad_customer.json
 ```
 
-انتظار:
+Expected:
 
 ```
 {"detail":[{"type":"literal_error","loc":["body","contract"],"msg":"Input should be 'month-to-month', 'one-year' or 'two-year'","input":"weekly","ctx":{"expected":"'month-to-month', 'one-year' or 'two-year'"}},{"type":"int_from_float","loc":["body","support_calls"],"msg":"Input should be a valid integer, got a number with a fractional part","input":1.5}]}
 HTTP 422
 ```
 
-جواب هر دو اشتباه را با محل دقیقشان (`loc`) می‌گوید و مدل اصلاً صدا زده نمی‌شود. در ترمینال ۲ خط `request` با `"status": 422` را ببینید. قرارداد از مدل در برابر داده‌ی بی‌معنی محافظت می‌کند.
+The answer names both mistakes with their exact location (`loc`), and the model is not called at all. In terminal 2 look for the `request` line with `"status": 422`. The contract protects the model from meaningless data.
 
-### ۴-۲. شمارنده‌ها: `/metrics`
+### 4-2. Counters: `/metrics`
 
 ```bash
 curl -s localhost:8000/metrics | grep -E "^(churn_predictions_total|churn_predict_seconds_count|http_requests_total)"
 ```
 
-انتظار (عددها بسته به تعداد درخواست‌های شما فرق دارند؛ اگر صفحه‌ی `/docs` را باز کرده‌اید، ردیف‌های `/docs` و `/openapi.json` هم می‌آیند):
+Expected (the numbers depend on how many requests you sent; if you opened the `/docs` page, rows for `/docs` and `/openapi.json` also appear):
 
 ```
 churn_predictions_total{churn="true"} 1.0
@@ -309,11 +307,11 @@ http_requests_total{handler="/predict",method="POST",status="2xx"} 2.0
 http_requests_total{handler="/predict",method="POST",status="4xx"} 1.0
 ```
 
-شمارنده‌های `churn_predictions_total` و `churn_predict_seconds` را خود ما تعریف کرده‌ایم؛ `http_requests_total` را کتابخانه‌ی `prometheus-fastapi-instrumentator` می‌سازد. این صفحه در جلسه‌ی ۱۳ به Prometheus داده می‌شود تا نمودار و هشدار بسازیم.
+We defined the counters `churn_predictions_total` and `churn_predict_seconds` ourselves; `http_requests_total` is created by the `prometheus-fastapi-instrumentator` library. In Session 13 this page is given to Prometheus so that we can build charts and alerts.
 
-### ۴-۳. تمرین readiness: وقتی Registry در دسترس نیست
+### 4-3. Readiness exercise: when the Registry is not available
 
-اول ببینید سرور روشن چه می‌کند وقتی MLflow خاموش شود:
+First see what the running server does when MLflow is stopped:
 
 ```bash
 cd ~/mlops-lab/compose && docker compose stop mlflow
@@ -327,44 +325,44 @@ cd ~/work/churn-mlops
 curl -s localhost:8000/ready
 ```
 
-انتظار: هنوز `{"status":"ready","model_version":"3"}`. مدل در حافظه‌ی API است و Registry فقط هنگام روشن شدن لازم بود.
+Expected: still `{"status":"ready","model_version":"3"}`. The model is in the memory of the API, and the Registry was needed only when the server started.
 
-حالا سرور را دوباره راه بیندازید: در ترمینال ۲ کلیدهای `Ctrl+C` را بزنید و بعد دوباره:
+Now start the server again: in terminal 2 press `Ctrl+C`, and then run again:
 
 ```bash
 make serve
 ```
 
-این بار در لاگ خط خطا می‌آید (اما سرور بالا می‌آید):
+This time an error line appears in the log (but the server starts):
 
 ```
 {"ts": "...", "level": "ERROR", "event": "model_load_failed", "uri": "models:/churn@champion", "error": "MLflow server not reachable at http://localhost:5050 (ConnectionError).\nStart it: cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow"}
 INFO:     Application startup complete.
 ```
 
-در ترمینال ۱ سه endpoint را امتحان کنید:
+In terminal 1 try three endpoints:
 
 ```bash
 curl -s -w '  HTTP %{http_code}\n' localhost:8000/health
 ```
 
-انتظار: `{"status":"ok"}  HTTP 200`
+Expected: `{"status":"ok"}  HTTP 200`
 
 ```bash
 curl -s -w '  HTTP %{http_code}\n' localhost:8000/ready
 ```
 
-انتظار: `{"detail":"model not loaded"}  HTTP 503`
+Expected: `{"detail":"model not loaded"}  HTTP 503`
 
 ```bash
 curl -s -w '  HTTP %{http_code}\n' -X POST localhost:8000/predict -H 'Content-Type: application/json' -d @examples/customer.json
 ```
 
-انتظار: `{"detail":"model not loaded"}  HTTP 503`
+Expected: `{"detail":"model not loaded"}  HTTP 503`
 
-معنی: برنامه **زنده** است (`/health` جواب می‌دهد) ولی **آماده** نیست (`/ready` و `/predict` با ۵۰۳ می‌گویند مدل ندارم). در Kubernetes جلسه‌ی ۱۱ همین تفاوت لازم می‌شود: چون `/health` سالم است Kubernetes برنامه را restart نمی‌کند، ولی چون `/ready` جواب ۵۰۳ می‌دهد ترافیک را از Podی که مدل ندارد دور نگه می‌دارد.
+Meaning: the program is **alive** (`/health` answers) but not **ready** (`/ready` and `/predict` say "I have no model" with 503). In Kubernetes in Session 11 this difference matters: because `/health` is healthy, Kubernetes does not restart the program, but because `/ready` answers 503, Kubernetes keeps traffic away from the Pod that has no model.
 
-حالا MLflow را روشن کنید:
+Now start MLflow again:
 
 ```bash
 cd ~/mlops-lab/compose && docker compose start mlflow
@@ -374,41 +372,41 @@ cd ~/mlops-lab/compose && docker compose start mlflow
 sleep 10 && curl -s http://localhost:5050/health
 ```
 
-انتظار: `OK`
+Expected: `OK`
 
 ```bash
 cd ~/work/churn-mlops && curl -s -w '  HTTP %{http_code}\n' localhost:8000/ready
 ```
 
-انتظار: هنوز `503`! سرویس مدل را فقط هنگام روشن شدن بار می‌کند و خودش دوباره تلاش نمی‌کند. در ترمینال ۲ دوباره `Ctrl+C` و `make serve` بزنید، ۱۰ ثانیه صبر کنید و بعد:
+Expected: still `503`! The service loads the model only when it starts and does not retry by itself. In terminal 2 press `Ctrl+C` and run `make serve` again, wait 10 seconds, and then:
 
 ```bash
 curl -s localhost:8000/ready
 ```
 
-انتظار: `{"status":"ready","model_version":"3"}`
+Expected: `{"status":"ready","model_version":"3"}`
 
-> همین رفتار برای جابه‌جا شدن `@champion` هم هست. اگر نسخه‌ی تازه‌ای champion شود، API روشن همچنان نسخه‌ی قبلی را سرو می‌کند تا restart شود. دلیل: alias یک بار به شماره‌ی نسخه تبدیل می‌شود و همه‌ی درخواست‌ها با یک مدل ثابت جواب می‌گیرند. اگر می‌خواهید نسخه‌ی مشخصی را سرو کنید (مثلاً برای rollback)، متغیر `MODEL_URI=models:/churn/1` را پیش از `make serve` بدهید.
+> The same behavior applies when `@champion` moves. If a new version becomes champion, the running API still serves the previous version until it is restarted. The reason: the alias is turned into a version number once, and all requests get answers from one fixed model. If you want to serve a specific version (for example for a rollback), set the variable `MODEL_URI=models:/churn/1` before `make serve`.
 
-## گام ۵ — آزمون، commit، Pull Request و tag (۱۵ دقیقه)
+## Step 5 — Tests, commit, Pull Request and tag (15 min)
 
-در ترمینال ۱ (سرور در ترمینال ۲ روشن بماند):
+In terminal 1 (leave the server running in terminal 2):
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
 ```
 
-انتظار: `All checks passed!` و `... files already formatted`
+Expected: `All checks passed!` and `... files already formatted`
 
 ```bash
 uv run pytest -q tests/test_api.py
 ```
 
-انتظار: `11 passed` (حدود ۱۷ ثانیه؛ ممکن است دو هشدار `warnings` هم ببینید که از آزمون SQLite مربوط به Registry می‌آید و بی‌خطر است).
+Expected: `11 passed` (about 17 seconds; you may also see two `warnings` that come from the SQLite test of the Registry and are harmless).
 
-این آزمون‌ها سرور لازم ندارند: `TestClient` برنامه را مستقیم صدا می‌زند و مدل را با یک مدل محلی جایگزین می‌کند. آزمون‌ها همین کارها را می‌سنجند: `/health` و `/ready`، پیش‌بینی، چهار حالت ورودی غلط (`422`)، فیلد جاافتاده، نبودن مدل (`/health` سالم و `/ready` و `/predict` با ۵۰۳)، بالا رفتن شمارنده‌ی `/metrics`، هم‌خوانی قرارداد و بار شدن مدل با alias و با شماره‌ی نسخه.
+These tests need no server: `TestClient` calls the app directly and replaces the model with a local model. The tests check these things: `/health` and `/ready`, a prediction, four kinds of wrong input (`422`), a missing field, no model (`/health` healthy and `/ready` and `/predict` with 503), the `/metrics` counter going up, the contract matching, and loading the model by alias and by version number.
 
-حالا commit:
+Now commit:
 
 ```bash
 git add src scripts tests examples pyproject.toml uv.lock Makefile && git commit -m "feat: inference API with FastAPI"
@@ -418,13 +416,13 @@ git add src scripts tests examples pyproject.toml uv.lock Makefile && git commit
 git status --short
 ```
 
-انتظار: خالی.
+Expected: empty.
 
 ```bash
 git push -u origin feature/inference-api
 ```
 
-در Gitea (`http://localhost:3000`) برای شاخه‌ی `feature/inference-api` یک Pull Request بسازید و در توضیح بنویسید:
+In Gitea (`http://localhost:3000`) create a Pull Request for the branch `feature/inference-api` and write this in the description:
 
 ```
 Inference API for models:/churn@champion (FastAPI + uvicorn).
@@ -433,7 +431,7 @@ against the model signature (make contract). Bad input -> 422, no model -> 503.
 JSON logs; 11 tests that need no server.
 ```
 
-بازبینی و Merge کنید، بعد:
+Review and merge it, then:
 
 ```bash
 git switch main && git pull
@@ -449,15 +447,15 @@ git push origin v0.6.0
 
 ---
 
-## بررسی پایان کار
+## Definition of Done
 
-<bdi dir="rtl">API باید هنوز در ترمینال ۲ روشن و آماده باشد (`/ready` جواب ۲۰۰ بدهد). بعد در ترمینال ۱:</bdi>
+The API must still be running and ready in terminal 2 (`/ready` answers 200). Then, in terminal 1:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s08
 ```
 
-انتظار (شماره‌ی commit و عددها در سیستم شما فرق دارند):
+Expected (the commit number and the numbers are different on your machine):
 
 ```
 [PASS] fastapi, uvicorn, prometheus-fastapi-instrumentator and httpx2 pinned in pyproject.toml
@@ -473,32 +471,30 @@ git push origin v0.6.0
 s08: 8/8 checks passed
 ```
 
-اجرای آن حدود ۲۰ ثانیه طول می‌کشد (آزمون‌های API را هم اجرا می‌کند). خروجی را همراه با تکلیف برای مدرس بفرستید. تکلیف در [HOMEWORK.md](HOMEWORK.md) است.
+It takes about 20 seconds to run (it also runs the API tests). Send the output to the instructor together with your homework. The homework is in [HOMEWORK.md](HOMEWORK.md).
 
-## عیب‌یابی
+## Troubleshooting
 
-| نشانه | علت | راه‌حل |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| `[Errno 48] ... address already in use` (در Linux/WSL: `[Errno 98]`)، حتی بعد از `model_loaded` و `Application startup complete` | پورت ۸۰۰۰ را برنامه‌ی دیگری، یا یک `make serve` قدیمی، گرفته است | آن سرور را با `Ctrl+C` ببندید، یا `make serve PORT=8001` (و در `curl` هم پورت را عوض کنید) |
-| `/ready` جواب `503` می‌دهد و `{"detail":"model not loaded"}` | مدل هنگام روشن شدن بار نشد؛ علت در خط `model_load_failed` لاگ سرور است | علت را بخوانید (دو حالت پایین)، رفعش کنید و سرور را restart کنید |
-| لاگ: `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false is not set` | `.env` در ترمینال سرور بار نشده بود | در ترمینال ۲ `Ctrl+C`، بعد `set -a; source .env; set +a` و دوباره `make serve` |
-| لاگ: `MLflow server not reachable at http://localhost:5050` | سرور MLflow خاموش است | `cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow` و بعد restart سرور API |
-| `/ready` بعد از روشن کردن MLflow هنوز `503` است | مدل فقط هنگام روشن شدن سرویس بار می‌شود | `Ctrl+C` و `make serve` |
-| `@champion` عوض شد ولی `/model-info` نسخه‌ی قبلی را نشان می‌دهد | alias فقط یک بار هنگام روشن شدن بررسی می‌شود | `Ctrl+C` و `make serve`؛ `verify.sh s08` هم تا آن موقع `FAIL` می‌دهد |
-| `curl` در ترمینال ۲ کار نمی‌کند یا ترمینال «گیر کرده» | ترمینال ۲ با سرور مشغول است | `curl` و بقیه‌ی دستورها را در ترمینال ۱ بزنید |
-| `curl: (7) Failed to connect to localhost port 8000` | سرور هنوز بالا نیامده (۷ تا ۱۰ ثانیه) یا خاموش شده | ترمینال ۲ را نگاه کنید؛ منتظر `Uvicorn running on ...` بمانید |
-| `422` با `"loc":["body","contract"]` و `Field required` | فیلدی جا افتاده | فایل JSON را با `examples/customer.json` مقایسه کنید |
-| `422` با `extra_forbidden` | فیلدی فرستاده‌اید که در `Customer` نیست | آن فیلد را بردارید؛ `extra="forbid"` عمدی است |
-| `MISMATCH field ...` در `make contract` | `Customer` با signature مدل فرق دارد | فیلد یا نوعش را در `api.py` یا مدل را در Registry بررسی کنید |
-| `make contract` یا بار شدن مدل خطا می‌دهد که `@champion` پیدا نشد | Registry خالی است (مثلاً `down -v` زده شده) یا alias ندارد | گام‌های جلسه‌ی ۷ را تکرار کنید (`make register` و `make promote`) |
-| `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated` | `httpx` نصب شده، نه `httpx2` | `uv add --dev httpx2==2.13.1` |
-| `uv run dvc exp run -S train.C=...` در `make runs` run تازه نمی‌سازد | همین آزمایش قبلاً اجرا شده و DVC نتیجه را از run-cache برداشته؛ مرحله‌ی `evaluate` اجرا نشد | `uv run dvc exp run -f -S train.C=...` (با `-f`، یعنی اجبار) |
-| `warning: build_system.requires = ["uv-build...` | نسخه‌ی `uv` با پروژه‌ی قدیمی‌تر فرق دارد | بی‌خطر |
-| `pytest` حدود ۱۵ تا ۲۰ ثانیه طول می‌کشد | آزمون Registry یک پایگاه موقت می‌سازد | عادی است |
-| `verify.sh s08` در بررسی سرور `FAIL` می‌دهد | API روشن نیست یا روی پورت دیگری است | `make serve` در ترمینال ۲؛ برای پورت دیگر: `API_URL=http://localhost:8001 ~/mlops-lab/scripts/verify.sh s08` |
-| tag `v0.6.0` روی commit قدیمی است (پیش از merge زده شده) | tag را پیش از `git switch main && git pull` ساخته‌اید | `git tag -d v0.6.0 && git push origin :refs/tags/v0.6.0`، بعد روی `main` به‌روز دوباره tag و push |
-| `verify.sh s08` در بررسی tag یا commit `FAIL` می‌دهد | commit یا tag ساخته نشده، یا فایل‌ها بعد از commit تغییر کرده‌اند | `git status`؛ گام ۵ را کامل کنید |
+| `[Errno 48] ... address already in use` (on Linux/WSL: `[Errno 98]`), even after `model_loaded` and `Application startup complete` | Port 8000 is taken by another program, or by an old `make serve` | Stop that server with `Ctrl+C`, or run `make serve PORT=8001` (and change the port in `curl` too) |
+| `/ready` answers `503` and `{"detail":"model not loaded"}` | The model was not loaded at startup; the cause is in the `model_load_failed` line of the server log | Read the cause (the next two rows), fix it and restart the server |
+| Log: `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false is not set` | `.env` was not loaded in the server terminal | In terminal 2 press `Ctrl+C`, then run `set -a; source .env; set +a` and `make serve` again |
+| Log: `MLflow server not reachable at http://localhost:5050` | The MLflow server is down | `cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow`, then restart the API server |
+| `/ready` is still `503` after MLflow was started | The model is loaded only when the service starts | `Ctrl+C` and `make serve` |
+| `@champion` changed but `/model-info` shows the previous version | The alias is checked only once, at startup | `Ctrl+C` and `make serve`; until then `verify.sh s08` also reports `FAIL` |
+| `curl` does not work in terminal 2, or the terminal looks "stuck" | Terminal 2 is busy with the server | Run `curl` and the other commands in terminal 1 |
+| `curl: (7) Failed to connect to localhost port 8000` | The server has not started yet (7 to 10 seconds) or it has stopped | Look at terminal 2; wait for `Uvicorn running on ...` |
+| `422` with `"loc":["body","contract"]` and `Field required` | A field is missing | Compare your JSON file with `examples/customer.json` |
+| `422` with `extra_forbidden` | You sent a field that is not in `Customer` | Remove that field; `extra="forbid"` is on purpose |
+| `MISMATCH field ...` in `make contract` | `Customer` differs from the model signature | Check the field or its type in `api.py`, or the model in the Registry |
+| `make contract` or model loading says `@champion` was not found | The Registry is empty (for example after `down -v`) or has no alias | Repeat the Session 7 steps (`make register` and `make promote`) |
+| `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated` | `httpx` is installed, not `httpx2` | `uv add --dev httpx2==2.13.1` |
+| `uv run dvc exp run -S train.C=...` does not create a new run in `make runs` | The same experiment was run before, and DVC took the result from the run-cache; the `evaluate` stage did not run | `uv run dvc exp run -f -S train.C=...` (`-f` means force) |
+| `warning: build_system.requires = ["uv-build...` | The `uv` version differs from the older project | Harmless |
+| `pytest` takes about 15 to 20 seconds | The Registry test creates a temporary database | Normal |
+| `verify.sh s08` reports `FAIL` on the server check | The API is not running or runs on another port | Run `make serve` in terminal 2; for another port: `API_URL=http://localhost:8001 ~/mlops-lab/scripts/verify.sh s08` |
+| The tag `v0.6.0` is on an old commit (it was created before the merge) | You created the tag before `git switch main && git pull` | `git tag -d v0.6.0 && git push origin :refs/tags/v0.6.0`, then tag again on the updated `main` and push |
+| `verify.sh s08` reports `FAIL` on the tag or commit check | The commit or tag was not created, or the files changed after the commit | `git status`; finish Step 5 |
 
-برای جلسه‌ی بعد Registry و پروژه را نگه دارید (`docker compose down -v` نزنید). جلسه‌ی ۹ همین سرویس را در یک **Docker image** می‌گذارد و امنیت آن را بررسی می‌کند.
-
-</div>
+Keep the Registry and the project for the next session (do not run `docker compose down -v`). In Session 9 you put this same service in a **Docker image** and check its security.

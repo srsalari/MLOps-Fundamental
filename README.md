@@ -1,63 +1,61 @@
-<div dir="rtl">
+# MLOps Fundamentals On-Prem — Student Repository
 
-# <bdi dir="rtl">MLOps Fundamentals On-Prem — مخزن دانشجو</bdi>
+This is the English edition (branch `main`). The Persian edition is on the `persian` branch.
 
-فایل‌های آزمایشگاه و منابع دوره‌ی **MLOps Fundamentals On-Prem** (۱۴ جلسه‌ی ۳ ساعته) — Anisa / Iran Linux House
+Lab files and resources for the **MLOps Fundamentals On-Prem** course (14 sessions, 3 hours each) — Anisa / Iran Linux House
 
-مدرس: سعیدرضا سالاری
+Instructor: Saeed Reza Salari
 
-## دریافت و به‌روزرسانی
+## Get and update the repo
 
-بار اول:
+The first time:
 
 ```bash
 git clone https://github.com/srsalari/MLOps-Fundamental.git ~/mlops-lab
 ```
 
-قبل از هر جلسه:
+Before every session:
 
 ```bash
 git -C ~/mlops-lab pull
 ```
 
-کاربران Windows همه‌ی دستورها را داخل Ubuntu (WSL2) اجرا کنند، نه در PowerShell. راهنمای نصب در `s01/README.md` است.
+Windows users run all commands inside Ubuntu (WSL2), not PowerShell. The installation guide is in `s01/README.md`.
 
-## ساختار مخزن
+## Repository layout
 
-| مسیر | محتوا |
+| Path | Contents |
 | --- | --- |
-| `s01/`، `s02/`، … | فایل‌های آماده و راهنمای آزمایشگاه هر جلسه؛ در هر پوشه `preflight.sh` آمادگی پیش از کلاس را می‌سنجد (لپ‌تاپ و وضعیت پروژه در پایان جلسه‌ی قبل)، مثلاً `~/mlops-lab/s05/preflight.sh` |
-| `compose/` | سرویس‌های آزمایشگاه با Docker Compose: Gitea (و runner آن)، SeaweedFS، MLflow |
-| `scripts/` | `verify.sh` (بررسی پایان کار هر جلسه)، `preflight.sh` (بررسی آمادگی لپ‌تاپ؛ مثلاً `preflight.sh s03` فقط نیازهای جلسه‌ی ۳ و جلسه‌های قبل از آن را می‌سنجد)، `kind-up.sh`، `install-from-bundle.sh` |
-| `k8s/` | تنظیمات Kubernetes (kind، Traefik، monitoring) برای جلسه‌های ۱۱ تا ۱۳ |
-| `compose/README.md`، `k8s/README.md` | راهنمای فارسی فایل‌های تنظیمات: [سرویس‌های آزمایشگاه](compose/README.md) و [تنظیمات Kubernetes](k8s/README.md) |
-| `versions.env`، `requirements.txt` | نسخه‌ی دقیق ابزارها و کتابخانه‌های دوره |
+| `s01/`, `s02/`, … | Ready-made files and the lab guide for each session. Each folder has a `preflight.sh` that checks your readiness before class (your laptop and the state of your project at the end of the previous session), for example `~/mlops-lab/s05/preflight.sh` |
+| `compose/` | Lab services with Docker Compose: Gitea (and its runner), SeaweedFS, MLflow |
+| `scripts/` | `verify.sh` (checks the end result of each session), `preflight.sh` (checks that your laptop is ready; for example `preflight.sh s03` checks only the needs of Session 3 and the sessions before it), `kind-up.sh`, `install-from-bundle.sh` |
+| `k8s/` | Kubernetes configuration (kind, Traefik, monitoring) for Sessions 11 to 13 |
+| `compose/README.md`, `k8s/README.md` | Guides to the config files: [lab services](compose/README.md) and [Kubernetes configuration](k8s/README.md) |
+| `versions.env`, `requirements.txt` | Exact versions of the course tools and libraries |
 
-## پروژه‌ی شما کجاست؟
+## Where is your project?
 
-این مخزن فقط **منبع فایل‌ها**ست. پروژه‌ی خودتان را جدا، در `~/work/churn-mlops` می‌سازید و فایل‌های هر جلسه را طبق راهنمای همان جلسه به آن کپی می‌کنید. داخل `~/mlops-lab` چیزی را ویرایش نکنید تا `git pull` بدون مشکل کار کند.
+This repo is only the **source of files**. You build your own project separately in `~/work/churn-mlops` and copy each session's files into it, following that session's guide. Do not edit anything inside `~/mlops-lab`, so that `git pull` always works without problems.
 
-## جلسه‌ها
+## Sessions
 
-| جلسه | موضوع | پوشه |
+| Session | Topic | Folder |
 | --- | --- | --- |
-| ۱ | شروع دوره و مبانی MLOps؛ اولین مدل Churn | [`s01/`](s01/README.md) |
-| ۲ | Git برای ML و کیفیت کد | [`s02/`](s02/README.md) · [آماده‌سازی](s02/SETUP.md) |
-| ۳ | مبانی Docker و ذخیره‌ساز شیء (SeaweedFS) | [`s03/`](s03/README.md) · [تکلیف](s03/HOMEWORK.md) |
-| ۴ | نسخه‌بندی داده با DVC | [`s04/`](s04/README.md) · [تکلیف](s04/HOMEWORK.md) |
-| ۵ | پایپ‌لاین DVC (preprocess/train/evaluate) و بازتولیدپذیری | [`s05/`](s05/README.md) · [تکلیف](s05/HOMEWORK.md) |
-| ۶ | MLflow Tracking و اتصال آن به پروژه | [`s06/`](s06/README.md) · [تکلیف](s06/HOMEWORK.md) |
-| ۷ | Model Registry و Promotion با دروازه‌ی ارزیابی | [`s07/`](s07/README.md) · [تکلیف](s07/HOMEWORK.md) |
-| ۸ | سرویس استنتاج (Inference) با FastAPI | [`s08/`](s08/README.md) · [تکلیف](s08/HOMEWORK.md) |
-| ۹ | Containerization و امنیت image (Docker، Trivy، registry محلی) | [`s09/`](s09/README.md) · [تکلیف](s09/HOMEWORK.md) |
-| ۱۰ | استقرار روی VM با Ansible (systemd، Nginx، Runbook، rollback) | [`s10/`](s10/README.md) · [تکلیف](s10/HOMEWORK.md) |
-| ۱۱ | استقرار روی Kubernetes با kind (Deployment، Service، probeها، rollout) | [`s11/`](s11/README.md) · [تکلیف](s11/HOMEWORK.md) |
-| ۱۲ | Ingress با Traefik و بسته‌بندی با Helm (host-based routing، chart، values، upgrade و rollback) | [`s12/`](s12/README.md) · [تکلیف](s12/HOMEWORK.md) |
-| ۱۳ | CI هوشمند روی Gitea Actions، مانیتورینگ با Prometheus و Grafana، گزارش drift با Evidently | [`s13/`](s13/README.md) · [تکلیف](s13/HOMEWORK.md) |
-| ۱۴ | اجرای سرتاسری از clone تمیز، چک‌لیست امتیازدار آمادگی، Runbook، Demo و نسخه‌ی v1.0.0 | [`s14/`](s14/README.md) · [تکلیف](s14/HOMEWORK.md) |
+| 1 | Course start and MLOps basics; first churn model | [`s01/`](s01/README.md) · [Homework](s01/HOMEWORK.md) |
+| 2 | Git for ML and code quality | [`s02/`](s02/README.md) · [Setup](s02/SETUP.md) |
+| 3 | Docker basics and object storage (SeaweedFS) | [`s03/`](s03/README.md) · [Homework](s03/HOMEWORK.md) |
+| 4 | Data versioning with DVC | [`s04/`](s04/README.md) · [Homework](s04/HOMEWORK.md) |
+| 5 | DVC pipeline (preprocess/train/evaluate) and reproducibility | [`s05/`](s05/README.md) · [Homework](s05/HOMEWORK.md) |
+| 6 | MLflow Tracking and connecting it to the project | [`s06/`](s06/README.md) · [Homework](s06/HOMEWORK.md) |
+| 7 | Model Registry and promotion with an evaluation gate | [`s07/`](s07/README.md) · [Homework](s07/HOMEWORK.md) |
+| 8 | Inference service with FastAPI | [`s08/`](s08/README.md) · [Homework](s08/HOMEWORK.md) |
+| 9 | Containerization and image security (Docker, Trivy, local registry) | [`s09/`](s09/README.md) · [Homework](s09/HOMEWORK.md) |
+| 10 | Deployment to a VM with Ansible (systemd, Nginx, Runbook, rollback) | [`s10/`](s10/README.md) · [Homework](s10/HOMEWORK.md) |
+| 11 | Deployment to Kubernetes with kind (Deployment, Service, probes, rollout) | [`s11/`](s11/README.md) · [Homework](s11/HOMEWORK.md) |
+| 12 | Ingress with Traefik and packaging with Helm (host-based routing, chart, values, upgrade and rollback) | [`s12/`](s12/README.md) · [Homework](s12/HOMEWORK.md) |
+| 13 | Smart CI on Gitea Actions, monitoring with Prometheus and Grafana, drift report with Evidently | [`s13/`](s13/README.md) · [Homework](s13/HOMEWORK.md) |
+| 14 | End-to-end run from a clean clone, scored readiness checklist, Runbook, Demo and the v1.0.0 release | [`s14/`](s14/README.md) · [Homework](s14/HOMEWORK.md) |
 
-## درباره‌ی کلیدهای داخل `compose/`
+## About the keys inside `compose/`
 
-کلیدهای `compose/.env.example` و `compose/seaweedfs/s3.json` فقط برای سرویس‌های محلی آزمایشگاه روی لپ‌تاپ خودتان هستند. هرگز آن‌ها را بیرون از کلاس استفاده نکنید.
-
-</div>
+The keys in `compose/.env.example` and `compose/seaweedfs/s3.json` are only for the local lab services on your own laptop. Never use them outside the class.

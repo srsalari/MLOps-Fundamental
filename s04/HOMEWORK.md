@@ -1,8 +1,6 @@
-<div dir="rtl">
+# Session 4 Homework
 
-# تکلیف جلسه‌ی ۴
-
-مهلت: پیش از شروع جلسه‌ی ۵. این تکلیف چهار بخش دارد. بخش‌های ۱، ۳ و ۴ روی یک شاخه و با یک Pull Request وارد `main` می‌شوند. بخش ۲ (نسخه‌ی ۳ داده) روی شاخه‌ی جدا می‌ماند و **merge نمی‌شود**، چون جلسه‌ی ۵ دقیقاً از داده‌ی نسخه‌ی ۲ روی `main` شروع می‌کند (متریک `0.7493` و `0.6991`).
+Deadline: before Session 5 starts. This homework has four tasks, plus a final commit and Pull Request step. Tasks 1, 3 and 4 go into `main` on one branch with one Pull Request. Task 2 (data version 3) stays on its own branch and is **not merged**, because Session 5 starts exactly from the version 2 data on `main` (metrics `0.7493` and `0.6991`).
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/homework-4
@@ -12,65 +10,65 @@ cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/ho
 set -a; source .env; set +a
 ```
 
-<bdi dir="rtl">SeaweedFS باید روشن باشد (`docker compose ps` در پوشه‌ی `~/mlops-lab/compose`). فایل‌ها را با VS Code یا `nano` ویرایش کنید. دانشجوهای Windows همه‌ی دستورها را داخل WSL Ubuntu اجرا کنند.</bdi>
+SeaweedFS must be running (`docker compose ps` in the folder `~/mlops-lab/compose`). Edit files with VS Code or `nano`. Windows students run all commands inside WSL Ubuntu.
 
-## ۱. بخش «Data versioning» در README
+## 1. A "Data versioning" section in the README
 
-در `README.md` پروژه بخشی با عنوان «Data versioning» بنویسید که به یک همکار تازه بگوید:
+In the project's `README.md`, write a section titled "Data versioning" that tells a new teammate:
 
-- چطور پروژه را clone کند
-- دو مقدار رمز را کجا و با چه دستوری فقط به‌صورت محلی بدهد
-- چطور داده را بگیرد و چطور بفهمد داده درست است (با کدام دستور md5 را ببیند و با کدام عدد مقایسه کند)
+- how to clone the project
+- where and with which command to set the two secret values, only locally
+- how to get the data and how to check that the data is correct (which command shows the md5, and which number to compare it with)
 
-دستورها را در بلوک کد بنویسید و رمز واقعی را در متن نیاورید. برای اطمینان، همین مراحل را یک بار در یک clone تازه (مثلاً در `~/work/churn-clone`) اجرا کنید و ببینید کار می‌کند.
+Write the commands in code blocks, and do not put the real secret in the text. To be sure it works, run these steps once in a fresh clone (for example in `~/work/churn-clone`) and check that they work.
 
-## ۲. نسخه‌ی ۳ داده (روی شاخه‌ی جدا)
+## 2. Data version 3 (on a separate branch)
 
 ```bash
 git switch main && git switch -c feature/data-v3
 ```
 
-نسخه‌ی ۳ را با seed دیگر بسازید (گزینه‌ی `--seed` در `make_dataset.py` هست؛ مثلاً مقدار ۷ و ۵۰۰۰ ردیف). بعد مثل گام ۴ آزمایشگاه: `dvc add`، `git add` روی pointer، commit، `dvc push`، `make train` و tag به نام `data-v3`. شاخه و tag را push کنید، ولی Pull Request نسازید:
+Create version 3 with a different seed (`make_dataset.py` has a `--seed` option; for example the value 7 and 5000 rows). Then, as in Step 4 of the lab: `dvc add`, `git add` on the pointer, commit, `dvc push`, `make train`, and a tag named `data-v3`. Push the branch and the tag, but do not create a Pull Request:
 
 ```bash
 git push -u origin feature/data-v3 && git push origin data-v3
 ```
 
-یک جدول سه‌ردیفه در README بنویسید (نسخه‌ی ۱، ۲ و ۳) با ستون‌های: tag، تعداد ردیف، churn rate، md5 کوتاه‌شده (هشت حرف اول)، roc_auc و f1. عددهای نسخه‌ی ۳ را خودتان با اجرا به‌دست آورید. یک جمله بنویسید که چرا نباید این سه عدد را عادلانه با هم مقایسه کرد.
+Write a three-row table in the README (versions 1, 2 and 3) with these columns: tag, number of rows, churn rate, shortened md5 (the first eight characters), roc_auc and f1. Get the numbers for version 3 by running it yourself. Write one sentence on why these three numbers should not be compared fairly with each other.
 
-در پایان به نسخه‌ی ۲ روی `main` برگردید و مطمئن شوید `verify.sh s04` هنوز سبز است:
+At the end, go back to your homework branch (it has data version 2) and run `dvc checkout`, then make sure `verify.sh s04` is still green:
 
 ```bash
 git switch feature/homework-4 && uv run dvc checkout
 ```
 
-> جدول README را روی شاخه‌ی `feature/homework-4` (نه `feature/data-v3`) بنویسید.
+> Write the README table on the branch `feature/homework-4` (not `feature/data-v3`).
 
-## ۳. دو هدف تازه در Makefile
+## 3. Two new targets in the Makefile
 
-دو هدف به `Makefile` اضافه کنید و نامشان را به خط `.PHONY` هم بیفزایید (خط‌های دستور با **TAB** شروع می‌شوند، نه فاصله):
+Add two targets to the `Makefile` and also add their names to the `.PHONY` line (command lines start with a **TAB**, not spaces):
 
-| هدف | کار |
+| Target | Purpose |
 | --- | --- |
-| `data-pull` | داده را از remote می‌گیرد (دستور `dvc pull`) |
-| `data-status` | وضعیت cache در برابر remote را نشان می‌دهد (دستور `dvc status` با گزینه‌ی cloud) |
+| `data-pull` | Gets the data from the remote (the command `dvc pull`) |
+| `data-status` | Shows the state of the cache against the remote (the command `dvc status` with the cloud option) |
 
 ```bash
 make data-status
 ```
 
-انتظار: خطی که می‌گوید `Cache and remote 'storage' are in sync.`
+Expected: a line that says `Cache and remote 'storage' are in sync.`
 
-## ۴. شکست عمدی
+## 4. Deliberate failure
 
-دو خطا را عمداً بسازید و پیام دقیق هر کدام را در جدولی در README بنویسید (ستون‌ها: کاری که کردم، پیام خطا، یعنی چه، راه‌حل):
+Create two errors on purpose and write the exact message of each in a table in the README (columns: What I did, Error message, What it means, Fix):
 
-1. پورت `endpointurl` را خراب کنید (مثلاً یک عدد اشتباه) و `uv run dvc push` بزنید. بعد درستش کنید.
-2. یکی از دو مقدار `--local` را از `.dvc/config.local` پاک کنید (با `dvc remote modify --local storage --unset ...`) و `uv run dvc pull` بزنید. بعد دوباره از `.env` بدهید.
+1. Break the port of `endpointurl` (for example, use a wrong number) and run `uv run dvc push`. Then fix it.
+2. Delete one of the two `--local` values from `.dvc/config.local` (with `dvc remote modify --local storage --unset ...`) and run `uv run dvc pull`. Then set it again from `.env`.
 
-اگر `dvc push` یا `dvc pull` چیزی برای انجام نداشت، یک بار `rm -r .dvc/cache` فقط در همین پروژه بزنید تا خطا دیده شود. مراقب مسیر باشید.
+If `dvc push` or `dvc pull` had nothing to do, run `rm -r .dvc/cache` once, only in this project, so that you can see the error. Be careful with the path.
 
-## ۵. commit، push و Pull Request
+## 5. Commit, push and Pull Request
 
 ```bash
 git add README.md Makefile && git commit -m "docs: data versioning section, make targets, failure table"
@@ -80,23 +78,21 @@ git add README.md Makefile && git commit -m "docs: data versioning section, make
 git push -u origin feature/homework-4
 ```
 
-در Gitea Pull Request بسازید، Merge کنید و بعد:
+Create a Pull Request in Gitea, merge it, and then run:
 
 ```bash
 git switch main && git pull
 ```
 
-## برای مدرس بفرستید
+## Send to the instructor
 
-1. خروجی این دستور:
+1. The output of this command:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s04
 ```
 
-2. متن بخش «Data versioning» و دو جدول README
-3. خروجی `git tag -n1`
-4. لینک شاخه‌ی `feature/data-v3` در Gitea
-5. یک جمله: اگر `churn.csv.dvc` در Git باشد ولی `dvc push` را هرگز نزده باشید، همکار شما بعد از clone و `dvc pull` چه می‌بیند و چرا؟
-
-</div>
+2. The text of the "Data versioning" section and the two README tables
+3. The output of `git tag -n1`
+4. The link to the `feature/data-v3` branch in Gitea
+5. One sentence: if `churn.csv.dvc` is in Git but you never ran `dvc push`, what does your teammate see after cloning and running `dvc pull`, and why?

@@ -1,15 +1,13 @@
-<div dir="rtl">
+# Session 5 Lab — DVC Pipelines and Reproducibility
 
-# آزمایشگاه جلسه‌ی ۵ — پایپ‌لاین DVC و بازتولیدپذیری
+In this lab you split the training code into three separate stages (`preprocess`, `train`, `evaluate`), connect them in `dvc.yaml`, and see that DVC re-runs only the stages whose inputs changed. Then you run and compare several experiments with different parameters.
 
-در این آزمایشگاه کد آموزش را به سه مرحله‌ی جدا (`preprocess`، `train`، `evaluate`) می‌شکنید، آن‌ها را در `dvc.yaml` به هم وصل می‌کنید و می‌بینید DVC فقط مرحله‌هایی را دوباره اجرا می‌کند که ورودی‌شان عوض شده است. بعد چند آزمایش با پارامتر مختلف اجرا و مقایسه می‌کنید.
+Approximate time: 75 minutes.
 
-زمان تقریبی: ۷۵ دقیقه.
+## Before you start
 
-## پیش از شروع
-
-1. پروژه‌ی جلسه‌ی ۴ سالم باشد: داده‌ی نسخه‌ی ۲ با DVC ردیابی شده، `main` شامل tag `v0.2.0` است و SeaweedFS روشن است.
-2. مخزن دوره را به‌روز کنید و مسیر این پوشه را نگه دارید:
+1. Your Session 4 project must be healthy: the version 2 data is tracked with DVC, `main` contains the tag `v0.2.0`, and SeaweedFS is running.
+2. Update the course repo and remember the path of this folder:
 
 ```bash
 git -C ~/mlops-lab pull
@@ -19,7 +17,7 @@ git -C ~/mlops-lab pull
 K=~/mlops-lab/s05
 ```
 
-3. سلامت پروژه را بسنجید:
+3. Check that the project is healthy:
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull
@@ -29,48 +27,48 @@ cd ~/work/churn-mlops && git switch main && git pull
 uv run dvc status
 ```
 
-انتظار: `Data and pipelines are up to date.`
+Expected: `Data and pipelines are up to date.`
 
 ```bash
 uv run python -m churn.train --config configs/params.yaml
 ```
 
-انتظار: `{'roc_auc': 0.7493, 'f1': 0.6991}` (عدد داده‌ی نسخه‌ی ۲).
+Expected: `{'roc_auc': 0.7493, 'f1': 0.6991}` (the number for data version 2).
 
-همه‌ی دستورهای بعد در پوشه‌ی `~/work/churn-mlops` اجرا می‌شوند. اگر ترمینال را بستید، خط `K=...` را دوباره بزنید.
+All commands below run in the folder `~/work/churn-mlops`. If you closed your terminal, run the `K=...` line again.
 
-فایل‌ها را با VS Code (`code .`) یا `nano` ویرایش کنید.
+Edit files with VS Code (`code .`) or `nano`.
 
-## نتیجه‌ی نهایی
+## End result
 
-- سه مرحله‌ی `preprocess`، `train`، `evaluate` در `dvc.yaml` و فایل `dvc.lock` در Git
-- <bdi dir="rtl">`dvc repro` بدون تغییر هیچ مرحله‌ای را اجرا نمی‌کند</bdi>
-- پنج آزمایش با `dvc exp run` و جدول مقایسه
-- مخزن روی Gitea با Pull Request ادغام‌شده و tag نسخه‌ی `v0.3.0`، و خروجی‌ها روی remote
+- The three stages `preprocess`, `train` and `evaluate` in `dvc.yaml`, and the file `dvc.lock`, in Git
+- `dvc repro` runs no stage when nothing changed
+- Five experiments with `dvc exp run` and a comparison table
+- The repo on Gitea with a merged Pull Request and the release tag `v0.3.0`, and the outputs on the remote
 
-## فایل‌های این پوشه
+## Files in this folder
 
-| فایل | مقصد در پروژه | کار |
+| File | Destination in project | Purpose |
 | --- | --- | --- |
-| `churn/preprocess.py` | `src/churn/` | خواندن داده‌ی خام و تقسیم به train و test |
-| `churn/train.py` | `src/churn/` | آموزش مدل روی train (جای فایل قبلی) |
-| `churn/evaluate.py` | `src/churn/` | امتیازدهی test و نوشتن `metrics.json` |
-| `params.yaml` | ریشه‌ی پروژه | همه‌ی پارامترها (جای `configs/params.yaml`) |
-| `dvc.yaml` | ریشه‌ی پروژه | تعریف سه مرحله و وابستگی‌هایشان |
-| `Makefile` | ریشه‌ی پروژه | `make train` حالا `dvc repro` را اجرا می‌کند |
-| `tests/test_pipeline.py` | `tests/` | سه آزمون برای تقسیم داده و متریک |
+| `churn/preprocess.py` | `src/churn/` | Reads the raw data and splits it into train and test |
+| `churn/train.py` | `src/churn/` | Trains the model on train (replaces the old file) |
+| `churn/evaluate.py` | `src/churn/` | Scores test and writes `metrics.json` |
+| `params.yaml` | project root | All the parameters (replaces `configs/params.yaml`) |
+| `dvc.yaml` | project root | Defines the three stages and their dependencies |
+| `Makefile` | project root | `make train` now runs `dvc repro` |
+| `tests/test_pipeline.py` | `tests/` | Three tests for the data split and the metric |
 
-توضیح خط‌به‌خط کد این جلسه به فارسی: [CODE.md](CODE.md) (در VS Code با Ctrl+Shift+V یا در GitHub باز کنید).
+Line-by-line explanation of this session's code: [CODE.md](CODE.md) (open it in VS Code with Ctrl+Shift+V, or on GitHub).
 
 ---
 
-## گام ۱ — شاخه و بازآرایی کد (۱۵ دقیقه)
+## Step 1 — Branch and code refactor (15 min)
 
 ```bash
 git switch -c feature/dvc-pipeline
 ```
 
-فایل پارامترها از `configs/` به ریشه می‌رود، چون DVC به‌طور پیش‌فرض `params.yaml` ریشه را می‌خواند:
+The parameters file moves from `configs/` to the project root, because DVC reads the root `params.yaml` by default:
 
 ```bash
 git rm -q configs/params.yaml && cp $K/params.yaml .
@@ -80,23 +78,23 @@ git rm -q configs/params.yaml && cp $K/params.yaml .
 cp $K/churn/*.py src/churn/ && cp $K/dvc.yaml $K/Makefile . && cp $K/tests/test_pipeline.py tests/
 ```
 
-> اگر در تکلیف جلسه‌ی ۲ هدف‌های `lint` و `test` را به `Makefile` اضافه کرده بودید، فایل جدید همان‌ها را دارد.
+> If you added the `lint` and `test` targets to the `Makefile` in the Session 2 homework, the new file already has them.
 
-فایل `.gitignore` را باز کنید و خط `metrics.json` را **پاک کنید**. از این پس `metrics.json` خروجی یک مرحله‌ی DVC است و باید در Git باشد تا بتوان متریک‌های commitهای مختلف را مقایسه کرد. خط‌های `models/`، `.env`، `.venv/` و `__pycache__/` بمانند.
+Open the `.gitignore` file and **delete** the line `metrics.json`. From now on `metrics.json` is the output of a DVC stage and must be in Git, so that you can compare the metrics of different commits. Keep the lines `models/`, `.env`, `.venv/` and `__pycache__/`.
 
-سه فایل `src/churn/preprocess.py`، `train.py` و `evaluate.py` را بخوانید. هر کدام یک کار می‌کند و فقط از `params.yaml` و فایل‌های مرحله‌ی قبل می‌خواند.
+Read the three files `src/churn/preprocess.py`, `train.py` and `evaluate.py`. Each one does one job, and reads only from `params.yaml` and from the files of the previous stage.
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
 ```
 
-انتظار: `All checks passed!` و `files already formatted`.
+Expected: `All checks passed!` and `files already formatted`.
 
 ```bash
 uv run pytest -q
 ```
 
-انتظار: همه‌ی آزمون‌ها سبز؛ سه آزمون بیشتر از جلسه‌ی ۲ (مثلاً `7 passed`). اجرای اول ممکن است چند ثانیه طول بکشد.
+Expected: all tests green; three more tests than in Session 2 (for example `7 passed`). The first run may take a few seconds.
 
 ```bash
 git add .gitignore Makefile params.yaml src tests
@@ -106,26 +104,26 @@ git add .gitignore Makefile params.yaml src tests
 git commit -m "refactor: split training into preprocess/train/evaluate modules"
 ```
 
-فایل `dvc.yaml` را در گام بعد به Git اضافه می‌کنید.
+You add `dvc.yaml` to Git in the next step.
 
-## گام ۲ — `dvc.yaml` و اولین `dvc repro` (۱۵ دقیقه)
+## Step 2 — `dvc.yaml` and the first `dvc repro` (15 min)
 
-فایل `dvc.yaml` که در گام ۱ کپی کردید را باز کنید. هر مرحله چهار بخش دارد:
+Open the `dvc.yaml` file that you copied in Step 1. Each stage has four parts:
 
-| کلید | معنی |
+| Key | Meaning |
 | --- | --- |
-| `cmd` | دستوری که مرحله را اجرا می‌کند |
-| `deps` | فایل‌هایی که اگر عوض شوند مرحله باید دوباره اجرا شود |
-| `params` | کلیدهای `params.yaml` که این مرحله می‌خواند (فقط همین‌ها حساب می‌شوند) |
-| `outs` / `metrics` | خروجی‌هایی که DVC ذخیره و ردیابی می‌کند؛ `cache: false` یعنی خود فایل در Git بماند |
+| `cmd` | The command that runs the stage |
+| `deps` | Files that make the stage run again if they change |
+| `params` | Keys of `params.yaml` that this stage reads (only these are counted) |
+| `outs` / `metrics` | Outputs that DVC stores and tracks; `cache: false` means the file itself stays in Git |
 
-حالا نمودار مرحله‌ها را ببینید:
+Now look at the graph of the stages:
 
 ```bash
 uv run dvc dag
 ```
 
-انتظار:
+Expected:
 
 ```
   +------------------------+ 
@@ -151,13 +149,13 @@ uv run dvc dag
          +----------+        
 ```
 
-داده‌ی خام همان فایل `.dvc` جلسه‌ی ۴ است که حالا ریشه‌ی نمودار شده. اولین اجرای کل پایپ‌لاین:
+The raw data is the same `.dvc` file from Session 4, and now it is the root of the graph. The first run of the whole pipeline:
 
 ```bash
 uv run dvc repro
 ```
 
-انتظار (خلاصه):
+Expected (summary):
 
 ```
 'data/raw/churn.csv.dvc' didn't change, skipping
@@ -178,7 +176,7 @@ Running stage 'evaluate':
 Updating lock file 'dvc.lock'
 ```
 
-عدد متریک باید همان خروجی پیش از شروع باشد: پایپ‌لاین نتیجه را عوض نکرده است. `dvc.lock` ساخته شد؛ یک نگاه به ابتدای آن بیندازید (md5 فایل‌ها و مقدار پارامترها همان‌جا ثبت می‌شود):
+The metric numbers must be the same as the output before you started: the pipeline did not change the result. `dvc.lock` was created; take a look at its beginning (the md5 of the files and the values of the parameters are recorded there):
 
 ```bash
 head -22 dvc.lock
@@ -188,7 +186,7 @@ head -22 dvc.lock
 git status --short
 ```
 
-انتظار: `dvc.yaml`، `dvc.lock`، `metrics.json` و `data/.gitignore` فایل جدیدند. پوشه‌ی `data/processed` و `models` در این فهرست **نیستند**.
+Expected: `dvc.yaml`, `dvc.lock`, `metrics.json` and `data/.gitignore` are new files. The folders `data/processed` and `models` are **not** in this list.
 
 ```bash
 git add dvc.yaml dvc.lock metrics.json data/.gitignore
@@ -202,17 +200,17 @@ git commit -m "feat: dvc pipeline preprocess/train/evaluate"
 git tag s05-pipeline
 ```
 
-این tag سبک بعداً برای مقایسه‌ی متریک به کار می‌آید.
+This lightweight tag is used later to compare metrics.
 
-## گام ۳ — اجرای هوشمند (۱۵ دقیقه)
+## Step 3 — Smart runs (15 min)
 
-**آزمایش ۱ — بدون تغییر.**
+**Experiment 1 — no change.**
 
 ```bash
 uv run dvc repro
 ```
 
-انتظار:
+Expected:
 
 ```
 'data/raw/churn.csv.dvc' didn't change, skipping
@@ -222,7 +220,7 @@ Stage 'evaluate' didn't change, skipping
 Data and pipelines are up to date.
 ```
 
-**آزمایش ۲ — فقط آستانه.** در `params.yaml` مقدار `threshold` را از `0.5` به `0.35` تغییر دهید و ذخیره کنید. پیش از اجرا بپرسید DVC چه می‌بیند:
+**Experiment 2 — only the threshold.** In `params.yaml`, change the value of `threshold` from `0.5` to `0.35` and save. Before you run, ask what DVC sees:
 
 ```bash
 uv run dvc status
@@ -248,7 +246,7 @@ params.yaml  eval.threshold  0.5     0.35
 uv run dvc repro
 ```
 
-انتظار: دو مرحله‌ی اول `didn't change, skipping`، و فقط `evaluate` اجرا می‌شود با `{'roc_auc': 0.7493, 'f1': 0.7376}`.
+Expected: the first two stages say `didn't change, skipping`, and only `evaluate` runs, with `{'roc_auc': 0.7493, 'f1': 0.7376}`.
 
 ```bash
 uv run dvc metrics diff --all
@@ -260,9 +258,9 @@ metrics.json  f1        0.6991  0.7376       0.0385
 metrics.json  roc_auc   0.7493  0.7493       0.0
 ```
 
-<bdi dir="rtl">`roc_auc` تکان نخورد (به آستانه وابسته نیست)، `f1` بالا رفت. بدون `--all` فقط ردیف‌های تغییرکرده را می‌بینید.</bdi>
+`roc_auc` did not move (it does not depend on the threshold), and `f1` went up. Without `--all` you see only the rows that changed.
 
-حالا به حالت commit‌شده برگردید:
+Now go back to the committed state:
 
 ```bash
 git restore params.yaml dvc.lock metrics.json
@@ -272,9 +270,9 @@ git restore params.yaml dvc.lock metrics.json
 uv run dvc status
 ```
 
-انتظار: `Data and pipelines are up to date.`
+Expected: `Data and pipelines are up to date.`
 
-**آزمایش ۳ — پاک کردن خروجی‌ها.** DVC خروجی‌های گم‌شده را بدون اجرای دوباره از cache برمی‌گرداند:
+**Experiment 3 — delete the outputs.** DVC brings back missing outputs from the cache without running the stage again:
 
 ```bash
 rm -rf data/processed models
@@ -284,7 +282,7 @@ rm -rf data/processed models
 uv run dvc repro
 ```
 
-انتظار:
+Expected:
 
 ```
 'data/raw/churn.csv.dvc' didn't change, skipping
@@ -295,33 +293,33 @@ Stage 'train' is cached - skipping run, checking out outputs
 Stage 'evaluate' didn't change, skipping
 ```
 
-به عبارت `cached - skipping run` دقت کنید: هیچ کدی اجرا نشد، فایل‌ها از cache برگشتند.
+Look at the phrase `cached - skipping run`: no code ran, the files came back from the cache.
 
-| تغییر | مرحله‌هایی که دوباره اجرا می‌شوند |
+| Change | Stages that run again |
 | --- | --- |
-| هیچ | هیچ |
+| None | None |
 | `eval.threshold` | `evaluate` |
-| `train.C` | `train` و `evaluate` |
-| `data.test_size` | هر سه |
-| ویرایش `src/churn/train.py` | `train` و `evaluate` |
+| `train.C` | `train` and `evaluate` |
+| `data.test_size` | All three |
+| Editing `src/churn/train.py` | `train` and `evaluate` |
 
-## گام ۴ — آزمایش‌ها (۲۰ دقیقه)
+## Step 4 — Experiments (20 min)
 
-<bdi dir="rtl">`dvc exp run` یک پارامتر را موقتاً عوض می‌کند، پایپ‌لاین را اجرا می‌کند و نتیجه را بدون commit ثبت می‌کند.</bdi>
+`dvc exp run` changes a parameter temporarily, runs the pipeline, and records the result without a commit.
 
-> **دام مهم:** نتیجه‌ی هر آزمایش در پوشه‌ی کار اعمال می‌شود، و آزمایش بعدی از **همان وضعیت** شروع می‌کند، نه از commit. اگر بعد از هر آزمایش به حالت commit‌شده برنگردید، پارامترها روی هم انباشته می‌شوند. بعد از هر آزمایش این دو دستور را بزنید:
+> **Important trap:** the result of each experiment is applied to your working folder, and the next experiment starts from **that state**, not from the commit. If you do not go back to the committed state after each experiment, the parameters pile up on top of each other. After each experiment, run this command:
 
 ```bash
 git restore params.yaml dvc.lock metrics.json && uv run dvc checkout
 ```
 
-آزمایش اول:
+The first experiment:
 
 ```bash
 uv run dvc exp run -S train.C=0.1
 ```
 
-انتظار (خلاصه؛ نام آزمایش در اجرای شما فرق دارد):
+Expected (summary; the experiment name in your run is different):
 
 ```
 Reproducing experiment 'blown-pith'
@@ -336,13 +334,13 @@ Ran experiment(s): blown-pith
 Experiment results have been applied to your workspace.
 ```
 
-<bdi dir="rtl">`preprocess` رد شد، چون به `train.C` ربطی ندارد. به حالت اول برگردید:</bdi>
+`preprocess` was skipped, because it has nothing to do with `train.C`. Go back to the starting state:
 
 ```bash
 git restore params.yaml dvc.lock metrics.json && uv run dvc checkout
 ```
 
-چهار آزمایش دیگر، هر کدام بعد از دستور برگشت:
+Four more experiments, each one after the go-back command:
 
 ```bash
 uv run dvc exp run -S train.C=0.01
@@ -368,7 +366,7 @@ uv run dvc exp run -S eval.threshold=0.4
 git restore params.yaml dvc.lock metrics.json && uv run dvc checkout
 ```
 
-آزمایش آخر داده‌ی test را عوض می‌کند، پس هر سه مرحله دوباره اجرا می‌شوند:
+The last experiment changes the test data, so all three stages run again:
 
 ```bash
 uv run dvc exp run -S data.test_size=0.3
@@ -378,13 +376,13 @@ uv run dvc exp run -S data.test_size=0.3
 git restore params.yaml dvc.lock metrics.json && uv run dvc checkout
 ```
 
-جدول مقایسه:
+The comparison table:
 
 ```bash
 uv run dvc exp show --no-pager --only-changed --md --drop '^data/|^models/|^src/|Created'
 ```
 
-انتظار (نام‌های آزمایش و hashها در اجرای شما فرق دارند، عددها نه):
+Expected (the experiment names and hashes in your run are different, the numbers are not):
 
 ```
 | Experiment               | roc_auc   | f1     | data.test_size   | train.C   | eval.threshold   |
@@ -398,15 +396,15 @@ uv run dvc exp show --no-pager --only-changed --md --drop '^data/|^models/|^src/
 | └── 57879fe [muggy-coof] | 0.7493    | 0.701  | 0.2              | 0.1       | 0.5              |
 ```
 
-بدون `--md` جدول رنگی‌تر است، اما اگر پنجره‌ی ترمینال باریک باشد ستون‌ها با `…` بریده می‌شوند.
+Without `--md` the table has more colors, but if your terminal window is narrow, the columns are cut off with `…`.
 
-سه چیز را از جدول بخوانید:
+Read three things from the table:
 
-- <bdi dir="rtl">`train.C` از ۰٫۰۱ تا ۱۰ تقریباً `roc_auc` را عوض نکرد (۰٫۷۴۸۹ تا ۰٫۷۴۹۳). مدل به این پارامتر حساس نیست.</bdi>
-- <bdi dir="rtl">`f1` با آستانه‌ی ۰٫۴ از ۰٫۶۹۹۱ به ۰٫۷۳۱۹ رفت، ولی `roc_auc` ثابت ماند. آستانه مدل را بهتر نکرد؛ فقط نقطه‌ی کار را جابه‌جا کرد.</bdi>
-- آزمایش `data.test_size=0.3` عدد `roc_auc` پایین‌تری دارد (۰٫۷۳۷۳)، اما با بقیه **قابل مقایسه نیست**: داده‌ی test عوض شده است.
+- `train.C` from 0.01 to 10 hardly changed `roc_auc` (0.7489 to 0.7493). The model is not sensitive to this parameter.
+- `f1` went from 0.6991 to 0.7319 with the threshold 0.4, but `roc_auc` stayed the same. The threshold did not make the model better; it only moved the operating point.
+- The experiment `data.test_size=0.3` has a lower `roc_auc` (0.7373), but it is **not comparable** with the others: the test data changed.
 
-یکی از آزمایش‌ها را به پوشه‌ی کار بیاورید. نام آزمایش `train.C=0.1` را از ستون Experiment جدول خودتان بردارید (به‌جای `NAME`):
+Bring one of the experiments into the working folder. Take the experiment name for `train.C=0.1` from the Experiment column of your own table (use it in place of `NAME`):
 
 ```bash
 uv run dvc exp apply NAME
@@ -430,7 +428,7 @@ Path          Metric    HEAD    workspace    Change
 metrics.json  f1        0.6991  0.701        0.0019
 ```
 
-## گام ۵ — commit، push و بررسی (۱۰ دقیقه)
+## Step 5 — Commit, push and check (10 min)
 
 ```bash
 git add params.yaml dvc.lock metrics.json
@@ -440,32 +438,32 @@ git add params.yaml dvc.lock metrics.json
 git commit -m "feat: tune train.C to 0.1 (f1 0.6991 -> 0.701)"
 ```
 
-خروجی‌های مرحله‌ها (`data/processed` و `models/model.joblib`) را روی remote بفرستید:
+Send the outputs of the stages (`data/processed` and `models/model.joblib`) to the remote:
 
 ```bash
 uv run dvc push
 ```
 
-انتظار: `4 files pushed` (دو فایل train و test، فهرست پوشه‌ی `data/processed` و مدل). داده‌ی خام را در جلسه‌ی ۴ فرستاده بودید.
+Expected: `4 files pushed` (the two files train and test, the listing of the `data/processed` folder, and the model). You pushed the raw data in Session 4.
 
 ```bash
 uv run dvc status --cloud
 ```
 
-انتظار: `Cache and remote 'storage' are in sync.`
+Expected: `Cache and remote 'storage' are in sync.`
 
 ```bash
 git push -u origin feature/dvc-pipeline
 ```
 
-در Gitea Pull Request بسازید. در توضیح، جدول پیش و پس از متریک را بگذارید:
+In Gitea, create a Pull Request. In the description, put the before and after metric table:
 
 ```
 Split train.py into preprocess/train/evaluate stages (dvc.yaml).
 train.C 1.0 -> 0.1: roc_auc 0.7493 -> 0.7493, f1 0.6991 -> 0.701.
 ```
 
-بازبینی و Merge کنید، بعد:
+Review and merge it, then run:
 
 ```bash
 git switch main && git pull
@@ -487,17 +485,17 @@ git push origin v0.3.0
 uv run dvc repro
 ```
 
-انتظار: همه‌ی مرحله‌ها `didn't change, skipping`.
+Expected: all stages say `didn't change, skipping`.
 
 ---
 
-## بررسی پایان کار
+## Definition of Done
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s05
 ```
 
-انتظار:
+Expected:
 
 ```
 [PASS] dvc.yaml has the stages preprocess, train and evaluate
@@ -509,28 +507,26 @@ uv run dvc repro
 s05: 6/6 checks passed
 ```
 
-خروجی این دستور را همراه با تکلیف برای مدرس بفرستید. تکلیف در [HOMEWORK.md](HOMEWORK.md) است.
+Send the output of this command to the instructor together with your homework. The homework is in [HOMEWORK.md](HOMEWORK.md).
 
-## عیب‌یابی
+## Troubleshooting
 
-| نشانه | علت | راه‌حل |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| `ERROR: failed to reproduce 'train': failed to run: uv run python -m churn.train, exited with 1` | خود دستور مرحله خطا داده؛ علت در Traceback **بالای** این خط است | Traceback را بخوانید، کد یا پارامتر را درست کنید، دوباره `uv run dvc repro` |
-| `TypeError: build_model() got an unexpected keyword argument 'max_itr'` | غلط املایی در کلید زیر `train:` در `params.yaml` | کلیدها باید دقیقاً `C` و `max_iter` باشند |
-| `ModuleNotFoundError: No module named 'joblibb'` یا `No module named churn.evaluate` | غلط املایی در import، یا فایل مرحله به `src/churn/` کپی نشده | `ls src/churn` را ببینید؛ گام ۱ را دوباره بزنید |
-| `ERROR: failed to reproduce 'preprocess': output 'data/processed' is already tracked by SCM (e.g. Git)` | فایل‌های `data/processed` وارد Git شده‌اند (مثلاً با `git add -f`) | `git rm -r --cached data/processed` و commit؛ بعد `uv run dvc repro` |
-| `'./dvc.yaml' validation failed: ... extra keys not allowed, in stages -> preprocess -> dep` | کلید اشتباه در `dvc.yaml` (باید `deps` باشد) یا تورفتگی نادرست | شماره‌ی خط را در پیام ببینید؛ فاصله به‌جای Tab |
-| `DVC failed to load some metrics for following revisions: 'HEAD'` | `metrics.json` در Git نیست، چون هنوز در `.gitignore` است | خط `metrics.json` را از `.gitignore` پاک کنید و `git add metrics.json` |
-| `The following paths are ignored by one of your .gitignore files: metrics.json` | همان علت بالا، هنگام `git add` | خط `metrics.json` را از `.gitignore` پاک کنید |
-| `dvc status` یا `dvc repro` بعد از clone/switch همه‌ی مرحله‌ها را دوباره اجرا می‌کند؛ verify می‌گوید «not committed» | فایل `dvc.lock` یا `params.yaml` commit نشده است | `git add dvc.lock params.yaml && git commit`؛ `git status --short` را ببینید |
-| `changed outs: deleted: models/model.joblib` در `dvc status` | فایل خروجی پاک شده | `uv run dvc checkout` (یا `dvc repro`) آن را از cache برمی‌گرداند |
-| `Could not override 'train.CC'. ... Key 'CC' is not in struct` | کلید در `-S` اشتباه است | نام کلید را با `params.yaml` مقایسه کنید: `train.C` |
-| آزمایش بعدی عدد عجیب می‌دهد؛ `params.yaml` پارامتر آزمایش قبلی را دارد | نتیجه‌ی آزمایش قبل در پوشه‌ی کار مانده | `git restore params.yaml dvc.lock metrics.json && uv run dvc checkout` |
-| `missing data 'source': data/raw/churn.csv` | داده‌ی خام در این پوشه نیست (clone تازه یا حذف شده) | `uv run dvc pull` |
-| `Stage 'x' didn't change` ولی فایلی را عوض کرده‌اید | آن فایل در `deps` یا `params` آن مرحله نیست | به `dvc.yaml` اضافه‌اش کنید |
-| `Could not connect to the endpoint URL` یا `Forbidden (403)` هنگام `dvc push` | SeaweedFS خاموش است، یا کلیدها در `.dvc/config.local` نیست | همان راه‌حل‌های عیب‌یابی جلسه‌ی ۴ |
-| `ruff format --check` فایل‌ها را رد می‌کند | قالب فایل کپی‌شده با تنظیمات شما فرق دارد | `uv run ruff format .` |
+| `ERROR: failed to reproduce 'train': failed to run: uv run python -m churn.train, exited with 1` | The stage command itself failed; the cause is in the Traceback **above** this line | Read the Traceback, fix the code or the parameter, then run `uv run dvc repro` again |
+| `TypeError: build_model() got an unexpected keyword argument 'max_itr'` | A typo in a key under `train:` in `params.yaml` | The keys must be exactly `C` and `max_iter` |
+| `ModuleNotFoundError: No module named 'joblibb'` or `No module named churn.evaluate` | A typo in an import, or the stage file was not copied to `src/churn/` | Look at `ls src/churn`; redo Step 1 |
+| `ERROR: failed to reproduce 'preprocess': output 'data/processed' is already tracked by SCM (e.g. Git)` | The files in `data/processed` went into Git (for example with `git add -f`) | `git rm -r --cached data/processed` and commit; then `uv run dvc repro` |
+| `'./dvc.yaml' validation failed: ... extra keys not allowed, in stages -> preprocess -> dep` | A wrong key in `dvc.yaml` (it must be `deps`) or wrong indentation | Look at the line number in the message; use spaces, not Tab |
+| `DVC failed to load some metrics for following revisions: 'HEAD'` | `metrics.json` is not in Git, because it is still in `.gitignore` | Delete the `metrics.json` line from `.gitignore` and run `git add metrics.json` |
+| `The following paths are ignored by one of your .gitignore files: metrics.json` | The same cause as above, shown during `git add` | Delete the `metrics.json` line from `.gitignore` |
+| After a clone or switch, `dvc status` or `dvc repro` runs all the stages again; verify says "not committed" | The file `dvc.lock` or `params.yaml` is not committed | `git add dvc.lock params.yaml && git commit`; look at `git status --short` |
+| `changed outs: deleted: models/model.joblib` in `dvc status` | The output file was deleted | `uv run dvc checkout` (or `dvc repro`) brings it back from the cache |
+| `Could not override 'train.CC'. ... Key 'CC' is not in struct` | The key in `-S` is wrong | Compare the key name with `params.yaml`: `train.C` |
+| The next experiment gives a strange number; `params.yaml` has the parameter of the previous experiment | The result of the previous experiment stayed in the working folder | `git restore params.yaml dvc.lock metrics.json && uv run dvc checkout` |
+| `missing data 'source': data/raw/churn.csv` | The raw data is not in this folder (fresh clone, or deleted) | `uv run dvc pull` |
+| `Stage 'x' didn't change` but you changed a file | That file is not in `deps` or `params` of that stage | Add it to `dvc.yaml` |
+| `Could not connect to the endpoint URL` or `Forbidden (403)` during `dvc push` | SeaweedFS is stopped, or the keys are missing in `.dvc/config.local` | The same fixes as in the Session 4 troubleshooting |
+| `ruff format --check` rejects the files | The format of the copied file differs from your settings | `uv run ruff format .` |
 
-<bdi dir="rtl">`dvc repro --force` همه‌ی مرحله‌ها را بی‌شرط اجرا می‌کند و فقط برای عیب‌یابی است؛ جای اصلاح `deps` را نمی‌گیرد.</bdi>
-
-</div>
+`dvc repro --force` runs all the stages unconditionally. Use it only for debugging; it does not replace fixing `deps`.

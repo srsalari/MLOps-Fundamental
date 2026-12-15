@@ -1,23 +1,21 @@
-<div dir="rtl">
+# Session 2 Lab — Git for ML and Code Quality
 
-# آزمایشگاه جلسه‌ی ۲ — Git برای ML و کیفیت کد
+In this lab you put the Session 1 project on a Git server (Gitea), work with branches and Pull Requests, write tests, and install guards that stop messy code and secrets from being committed.
 
-در این آزمایشگاه پروژه‌ی جلسه‌ی ۱ را روی یک سرور Git (Gitea) می‌گذارید، با شاخه و Pull Request کار می‌کنید، آزمون می‌نویسید و نگهبان‌هایی نصب می‌کنید که جلوی commit شدن کد نامرتب و رمز را می‌گیرند.
+Approximate time: 75 minutes.
 
-زمان تقریبی: ۷۵ دقیقه.
+## Before you start
 
-## پیش از شروع
-
-1. [آماده‌سازی جلسه‌ی ۲](SETUP.md) را انجام داده باشید (Docker و ابزارها).
-2. پروژه‌ی جلسه‌ی ۱ سالم باشد:
+1. You have completed the [Session 2 setup](SETUP.md) (Docker and tools).
+2. Your Session 1 project works:
 
 ```bash
 cd ~/work/churn-mlops && make train
 ```
 
-انتظار: `{'roc_auc': 0.802, 'f1': 0.5969}`
+Expected: `{'roc_auc': 0.802, 'f1': 0.5969}`
 
-3. مخزن دوره را به‌روز کنید و مسیر این پوشه را نگه دارید:
+3. Update the course repo and keep the path of this folder in a variable:
 
 ```bash
 git -C ~/mlops-lab pull
@@ -27,61 +25,61 @@ git -C ~/mlops-lab pull
 K=~/mlops-lab/s02
 ```
 
-همه‌ی دستورهای بعد در پوشه‌ی `~/work/churn-mlops` اجرا می‌شوند، مگر جایی که گفته شده. اگر ترمینال را بستید و دوباره باز کردید، خط `K=...` را دوباره بزنید.
+All later commands run in your project folder `~/work/churn-mlops`, unless stated otherwise. If you close the terminal and open it again, run the `K=...` line again.
 
-فایل‌ها را با VS Code (`code .`) یا `nano` ویرایش کنید، نه TextEdit یا Notepad.
+Edit files with VS Code (`code .`) or `nano`, not TextEdit or Notepad.
 
-## نتیجه‌ی نهایی
+## End result
 
-- مخزن `churn-mlops` روی Gitea، با دو Pull Request ادغام‌شده و tag نسخه‌ی `v0.1.0`
-- چهار آزمون سبز
-- <bdi dir="rtl">hookهایی که فایل env و کلید داخل کد را رد می‌کنند</bdi>
+- The `churn-mlops` repo on Gitea, with two merged Pull Requests and the version tag `v0.1.0`
+- Four passing tests
+- Hooks that reject env files and keys hard-coded in code
 
-## فایل‌های این پوشه
+## Files in this folder
 
-| فایل | مقصد در پروژه | کار |
+| File | Destination in project | Purpose |
 | --- | --- | --- |
-| `pyproject-snippet.toml` | انتهای `pyproject.toml` | تنظیمات ruff و pytest |
-| `test_data.py` | `tests/` | دو آزمون برای داده |
-| `test_train.py` | `tests/` | یک آزمون برای مدل؛ آزمون چهارم را خودتان می‌نویسید |
-| `.pre-commit-config.yaml` | ریشه‌ی پروژه | hookهای آفلاین (با `ls -a` دیده می‌شود) |
+| `pyproject-snippet.toml` | End of `pyproject.toml` | ruff and pytest settings |
+| `test_data.py` | `tests/` | Two tests for the data |
+| `test_train.py` | `tests/` | One test for the model; you write the fourth test yourself |
+| `.pre-commit-config.yaml` | Project root | Offline hooks (visible with `ls -a`) |
 
-توضیح خط‌به‌خط کد این جلسه به فارسی: [CODE.md](CODE.md) (در VS Code با Ctrl+Shift+V یا در GitHub باز کنید).
+Line-by-line explanation of this session's code: [CODE.md](CODE.md) (open it in VS Code with Ctrl+Shift+V, or on GitHub).
 
-در اسلایدها مسیر فایل‌های آماده `~/mlops-lab/starter/s02` نوشته شده است؛ در این مخزن همان فایل‌ها در `~/mlops-lab/s02` هستند.
+The slides give the path of the ready-made files as `~/mlops-lab/starter/s02`; in this repo the same files are in `~/mlops-lab/s02`.
 
 ---
 
-## گام ۰ — تکلیف جلسه‌ی ۱ روی یک شاخه (۱۰ دقیقه)
+## Step 0 — Session 1 homework on a branch (10 min)
 
-اگر تکلیف را قبلاً انجام داده و commit کرده‌اید، به گام ۱ بروید.
+If you already did the homework and committed it, go to Step 1.
 
-> **اول این را بررسی کنید.** فایل‌های پوشه‌ی `s01` مخزن دوره بلوک `eval` را از قبل دارند. اگر پروژه‌تان را با کپی همان فایل‌ها ساخته‌اید، تغییری برای این گام نمی‌ماند و اضافه کردن دوباره‌ی `eval:` فایل YAML را خراب می‌کند (کلید تکراری).
+> **Check this first.** The files in the `s01` folder of the course repo already have the `eval` block. If you built your project by copying those files, there is nothing left to change in this step, and adding `eval:` again breaks the YAML file (duplicate key).
 >
 > ```bash
 > grep -n "eval" configs/params.yaml
 > ```
 >
-> اگر خروجی خط `eval:` را نشان داد:
+> If the output shows an `eval:` line:
 >
-> 1. گام ۰ را کامل رد کنید. فقط مطمئن شوید همه‌چیز روی `main` commit شده است (خروجی `git status --short` خالی باشد).
-> 2. در گام ۱ دستور push شاخه‌ی `feature/eval-threshold` را اجرا نکنید؛ همان push شاخه‌ی `main` کافی است.
-> 3. در گام ۲ بخش Pull Request را رد کنید و فقط tag را بزنید. اولین Pull Request خود را در گام ۶ می‌سازید.
+> 1. Skip Step 0 completely. Just make sure everything is committed on `main` (the output of `git status --short` is empty).
+> 2. In Step 1, do not run the push of the `feature/eval-threshold` branch; the push of `main` is enough.
+> 3. In Step 2, skip the Pull Request part and only create the tag. You create your first Pull Request in Step 6.
 >
-> اگر خروجی خالی بود، گام ۰ را مثل زیر انجام دهید.
+> If the output was empty, do Step 0 as shown below.
 
 ```bash
 git switch -c feature/eval-threshold
 ```
 
-به **انتهای** `configs/params.yaml` این دو خط را اضافه کنید (خط دوم دو فاصله تورفتگی دارد، نه Tab):
+Add these two lines to the **end** of `configs/params.yaml` (the second line is indented with two spaces, not a Tab):
 
 ```yaml
 eval:
   threshold: 0.5
 ```
 
-در `src/churn/train.py` عبارت `proba > 0.5` را به این تغییر دهید:
+In `src/churn/train.py`, change `proba > 0.5` to this:
 
 ```python
 proba > p["eval"]["threshold"]
@@ -91,7 +89,7 @@ proba > p["eval"]["threshold"]
 make train
 ```
 
-انتظار: همان عددهای قبل.
+Expected: the same numbers as before.
 
 ```bash
 git status --short
@@ -109,11 +107,11 @@ git commit -m "feat: read decision threshold from eval config"
 git log --oneline --all
 ```
 
-باید **دو** commit ببینید. اگر یکی دیدید، commit انجام نشده است؛ خروجی `git commit` را بخوانید.
+You should see **two** commits. If you see only one, the commit did not happen; read the output of `git commit`.
 
-## گام ۱ — Gitea و اولین push (۱۵ دقیقه)
+## Step 1 — Gitea and the first push (15 min)
 
-<bdi dir="rtl">Gitea را بالا بیاورید:</bdi>
+Start Gitea:
 
 ```bash
 cd ~/mlops-lab/compose && cp -n .env.example .env; docker compose up -d gitea
@@ -123,17 +121,17 @@ cd ~/mlops-lab/compose && cp -n .env.example .env; docker compose up -d gitea
 docker compose ps
 ```
 
-سرویس `gitea` باید `Up` باشد.
+The `gitea` service should be `Up`.
 
-یک کاربر بسازید. به‌جای `YOUR_PASSWORD` رمز دلخواه خودتان را بگذارید و آن را به خاطر بسپارید:
+Create a user. Replace `YOUR_PASSWORD` with a password of your choice and remember it:
 
 ```bash
 docker exec -u git gitea gitea admin user create --username student --password 'YOUR_PASSWORD' --email student@lab.local --admin --must-change-password=false
 ```
 
-در مرورگر به `http://localhost:3000` بروید و با `student` وارد شوید. علامت + بالا سمت راست، New Repository، نام `churn-mlops`، **بدون هیچ تیکی** (بدون README و gitignore)، Create Repository.
+In your browser, go to `http://localhost:3000` and sign in as `student`. Click the + sign at the top right, then New Repository, name it `churn-mlops`, **leave every checkbox unticked** (no README and no gitignore), then Create Repository.
 
-مخزن را به سرور وصل کنید و بفرستید:
+Connect the repo to the server and push:
 
 ```bash
 cd ~/work/churn-mlops && git remote add origin http://localhost:3000/student/churn-mlops.git
@@ -143,26 +141,26 @@ cd ~/work/churn-mlops && git remote add origin http://localhost:3000/student/chu
 git push -u origin main
 ```
 
-نام کاربری `student` و رمز خودتان را می‌پرسد. هنگام تایپ رمز چیزی روی صفحه دیده نمی‌شود؛ طبیعی است.
+It asks for the username `student` and your password. Nothing is shown on screen while you type the password; this is normal.
 
 ```bash
 git push -u origin feature/eval-threshold
 ```
 
-صفحه‌ی مخزن را در مرورگر تازه کنید؛ فایل‌ها باید دیده شوند.
+Refresh the repo page in your browser; you should see the files.
 
-## گام ۲ — اولین Pull Request و tag (۱۰ دقیقه)
+## Step 2 — The first Pull Request and tag (10 min)
 
-در Gitea: زبانه‌ی Pull Requests، New Pull Request، مقصد `main` و مبدأ `feature/eval-threshold`. توضیح:
+In Gitea: open the Pull Requests tab, click New Pull Request, set the target to `main` and the source to `feature/eval-threshold`. Description:
 
 ```
 Moves the decision threshold from code to configs/params.yaml (eval block).
 Metrics unchanged: roc_auc 0.802, f1 0.5969.
 ```
 
-<bdi dir="rtl">Create Pull Request. زبانه‌ی Files Changed را ببینید، بعد Create merge commit و Delete Branch.</bdi>
+Click Create Pull Request. Look at the Files Changed tab, then click Create merge commit and Delete Branch.
 
-لپ‌تاپ را هم‌گام کنید:
+Sync your laptop:
 
 ```bash
 git switch main && git pull
@@ -172,7 +170,7 @@ git switch main && git pull
 git branch -d feature/eval-threshold
 ```
 
-نسخه را برچسب بزنید:
+Tag the version:
 
 ```bash
 git tag -a v0.1.0 -m "Baseline: logistic regression, ROC-AUC 0.80"
@@ -182,7 +180,7 @@ git tag -a v0.1.0 -m "Baseline: logistic regression, ROC-AUC 0.80"
 git push origin v0.1.0
 ```
 
-## گام ۳ — ابزارهای کیفیت: ruff (۱۰ دقیقه)
+## Step 3 — Quality tools: ruff (10 min)
 
 ```bash
 git switch -c feature/quality-gates
@@ -204,7 +202,7 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-دستور دوم فایل‌هایی را که قالب نامرتب دارند فهرست می‌کند. درستشان کنید و ببینید چه عوض شد:
+The second command lists files with messy formatting. Fix them and see what changed:
 
 ```bash
 uv run ruff format .
@@ -218,7 +216,7 @@ git diff --stat
 git add . && git commit -m "chore: add ruff and pytest config"
 ```
 
-## گام ۴ — آزمون‌ها (۱۵ دقیقه)
+## Step 4 — Tests (15 min)
 
 ```bash
 mkdir -p tests && cp $K/test_*.py tests/
@@ -228,21 +226,21 @@ mkdir -p tests && cp $K/test_*.py tests/
 uv run pytest -q
 ```
 
-انتظار: `3 passed`. اجرای اول ممکن است تا یک دقیقه طول بکشد.
+Expected: `3 passed`. The first run can take up to a minute.
 
-**آزمون چهارم را خودتان بنویسید.** انتهای `tests/test_train.py` یک توضیح TODO هست. آزمون باید بگوید: اگر مشتری‌ای با نوع قراردادی بیاید که مدل هرگز ندیده (مثلاً `"weekly"`)، `predict` نباید از کار بیفتد.
+**Write the fourth test yourself.** At the end of `tests/test_train.py` there is a TODO comment. The test must say: if a customer arrives with a contract type the model has never seen (for example `"weekly"`), `predict` must not crash.
 
-راهنما:
-- با `X, y = _xy()` داده بگیرید.
-- مدل را مثل آزمون بالایی بسازید و آموزش دهید.
-- با `X.head(1).assign(contract="weekly")` یک مشتری بسازید.
-- <bdi dir="rtl">`model.predict(...)` را روی او صدا بزنید و بررسی کنید خروجی یک عضو دارد.</bdi>
+Hints:
+- Get the data with `X, y = _xy()`.
+- Build and train the model the same way as in the test above.
+- Create a customer with `X.head(1).assign(contract="weekly")`.
+- Call `model.predict(...)` on that customer and check that the output has one element.
 
 ```bash
 uv run pytest -q
 ```
 
-انتظار: `4 passed`.
+Expected: `4 passed`.
 
 ```bash
 uv run ruff check --fix . && uv run ruff format .
@@ -252,7 +250,7 @@ uv run ruff check --fix . && uv run ruff format .
 git add . && git commit -m "test: add data and model unit tests"
 ```
 
-## گام ۵ — pre-commit و دو آزمایش (۱۰ دقیقه)
+## Step 5 — pre-commit and two experiments (10 min)
 
 ```bash
 cd ~/work/churn-mlops && cp $K/.pre-commit-config.yaml .
@@ -262,7 +260,7 @@ cd ~/work/churn-mlops && cp $K/.pre-commit-config.yaml .
 uv run pre-commit install --hook-type pre-commit --hook-type pre-push
 ```
 
-**آزمایش ۱ — فایل env.** چون `.env` در `.gitignore` است، برای آزمایش با `-f` اضافه‌اش می‌کنیم:
+**Experiment 1 — an env file.** Because `.env` is in `.gitignore`, we add it with `-f` for the experiment:
 
 ```bash
 echo "DEBUG=1" > .env && git add -f .env
@@ -272,13 +270,13 @@ echo "DEBUG=1" > .env && git add -f .env
 git commit -m "chore: add env"
 ```
 
-انتظار: commit رد می‌شود با `block .env files....Failed`. پاک‌سازی:
+Expected: the commit is rejected with `block .env files....Failed`. Clean up:
 
 ```bash
 git restore --staged .env && rm .env
 ```
 
-**آزمایش ۲ — کلید داخل کد:**
+**Experiment 2 — a key inside the code:**
 
 ```bash
 echo 'S3_SECRET_ACCESS_KEY = "abcd1234efgh5678ijkl"' > src/churn/settings.py
@@ -288,25 +286,25 @@ echo 'S3_SECRET_ACCESS_KEY = "abcd1234efgh5678ijkl"' > src/churn/settings.py
 git add src/churn/settings.py && git commit -m "feat: s3 settings"
 ```
 
-انتظار: `block hard-coded secrets....Failed` با نام فایل و شماره‌ی خط. پاک‌سازی:
+Expected: `block hard-coded secrets....Failed` with the file name and line number. Clean up:
 
 ```bash
 git restore --staged src/churn/settings.py && rm src/churn/settings.py
 ```
 
-حالا فایل تنظیم hookها را commit کنید (این بار باید همه `Passed` شوند):
+Now commit the hooks config file (this time all hooks should say `Passed`):
 
 ```bash
 git add .pre-commit-config.yaml && git commit -m "chore: add pre-commit hooks"
 ```
 
-## گام ۶ — Pull Request دوم (۵ دقیقه)
+## Step 6 — The second Pull Request (5 min)
 
 ```bash
 git push -u origin feature/quality-gates
 ```
 
-قبل از push، hook مرحله‌ی pre-push آزمون‌ها را اجرا می‌کند. در Gitea یک Pull Request از `feature/quality-gates` به `main` بسازید، بازبینی و Merge کنید. بعد:
+Before the push, the pre-push hook runs the tests. In Gitea, create a Pull Request from `feature/quality-gates` to `main`, review it and merge it. Then:
 
 ```bash
 git switch main && git pull
@@ -318,13 +316,13 @@ git branch -d feature/quality-gates
 
 ---
 
-## بررسی پایان کار
+## Definition of Done
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s02
 ```
 
-انتظار:
+Expected:
 
 ```
 [PASS] remote origin -> Gitea, branch main is pushed
@@ -335,32 +333,30 @@ git branch -d feature/quality-gates
 s02: 5/5 checks passed
 ```
 
-خروجی این دستور را همراه با تکلیف برای مدرس بفرستید. تکلیف در [HOMEWORK.md](HOMEWORK.md) است.
+Send the output of this command to the instructor together with your homework. The homework is in [HOMEWORK.md](HOMEWORK.md).
 
-## عیب‌یابی
+## Troubleshooting
 
-| نشانه | علت | راه‌حل |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| `nothing to commit, working tree clean` | فایلی تغییر نکرده یا ذخیره نشده | فایل را ذخیره کنید؛ `git status --short` |
-| `found character '\t' that cannot start any token` | در فایل YAML کاراکتر Tab هست | خط را پاک و با فاصله (Space) دوباره تایپ کنید؛ `cat -et configs/params.yaml` کاراکترهای پنهان را نشان می‌دهد |
-| `KeyError: 'eval'` یا `KeyError: 'threshold'` | بخش `eval` ذخیره نشده یا با حرف بزرگ نوشته شده | باید دقیقاً `eval:` و `threshold:` با حروف کوچک باشد |
-| `build_model() got an unexpected keyword argument 'threshold'` | `threshold` زیر بخش `train` رفته | آن را زیر بخش جدای `eval` بگذارید |
-| تغییر روی `main` هم دیده می‌شود | تغییر هنوز commit نشده؛ تغییر commit‌نشده با شما بین شاخه‌ها جابه‌جا می‌شود | روی شاخه‌ی خودتان commit کنید |
-| `Authentication failed` هنگام push | نام کاربری یا رمز اشتباه | نام کاربری `student` است، نه ایمیل. بازنشانی رمز: `docker exec -u git gitea gitea admin user change-password --username student --password 'NEW' --must-change-password=false` |
-| push بدون پرسیدن رمز رد می‌شود (مک) | رمز غلط در keychain ذخیره شده | `printf "protocol=http\nhost=localhost:3000\n" \| git credential-osxkeychain erase` |
-| `Push to create is not enabled for users` (خطای 403) | مخزن هنوز روی Gitea ساخته نشده، یا نامش با آدرس remote یکی نیست | مخزن `churn-mlops` را در مرورگر بسازید (بدون هیچ تیکی)؛ `git remote -v` را با آدرس صفحه‌ی مخزن مقایسه کنید |
-| `No such file or directory` هنگام `cd ~/mlops-lab/...` | مخزن دوره را جای دیگری clone کرده‌اید | به‌جای `~/mlops-lab` مسیر مخزن خودتان را بگذارید |
-| `no configuration file provided: not found` | `docker compose` بیرون از پوشه‌ی `compose` اجرا شده | اول `cd` به پوشه‌ی `compose` مخزن دوره |
-| push «گیر کرده» | منتظر رمز است، یا Ctrl+Z زده‌اید | رمز را تایپ کنید و Enter؛ برای لغو Ctrl+C (نه Ctrl+Z) |
-| `src refspec ... does not match any` | شاخه‌ای با این نام روی لپ‌تاپ نیست | `git branch` را ببینید؛ شاخه را بسازید و commit کنید |
-| `port is already allocated` برای ۳۰۰۰ | برنامه‌ی دیگری روی این پورت است | آن برنامه را ببندید |
-| `error: No pyproject.toml found in current directory` | دستور در پوشه‌ی دوره (`~/mlops-lab/s02`) اجرا شده، نه در پروژه | اول `cd ~/work/churn-mlops`؛ اگر در `~/mlops-lab/s02` فایل `pyproject.toml` ساخته شد، آن را با `uv.lock` و `.venv` پاک کنید |
-| `Failed to spawn: pre-commit` | `pre-commit` در این پوشه نصب نیست (پوشه‌ی اشتباه یا گام ۴ انجام نشده) | در `~/work/churn-mlops` اول `uv add --dev ruff pytest pre-commit` و بعد `install` |
-| `No .pre-commit-config.yaml file was found` | روی شاخه‌ای هستید که این فایل را ندارد؛ hookها روی همه‌ی شاخه‌ها فعال‌اند | `git merge main` در آن شاخه |
-| ruff فایل را عوض کرد و commit رد شد | طبیعی است؛ ruff اصلاح کرده | دوباره `git add` و `git commit` |
-| `paths are ignored: .env` | `.env` در gitignore است | برای آزمایش: `git add -f .env` |
-| `ModuleNotFoundError: make_dataset` در pytest | بخش `[tool.pytest.ini_options]` به `pyproject.toml` اضافه نشده | گام ۳ را دوباره ببینید |
+| `nothing to commit, working tree clean` | No file changed, or the file was not saved | Save the file; run `git status --short` |
+| `found character '\t' that cannot start any token` | The YAML file contains a Tab character | Delete the line and type it again with spaces; `cat -et configs/params.yaml` shows hidden characters |
+| `KeyError: 'eval'` or `KeyError: 'threshold'` | The `eval` section was not saved, or it was written with capital letters | It must be exactly `eval:` and `threshold:` in lowercase |
+| `build_model() got an unexpected keyword argument 'threshold'` | `threshold` was put under the `train` section | Put it under the separate `eval` section |
+| The change also shows on `main` | The change is not committed yet; an uncommitted change moves with you between branches | Commit on your own branch |
+| `Authentication failed` during push | Wrong username or password | The username is `student`, not the email. To reset the password: `docker exec -u git gitea gitea admin user change-password --username student --password 'NEW' --must-change-password=false` |
+| The push is rejected without asking for a password (Mac) | A wrong password is stored in the keychain | `printf "protocol=http\nhost=localhost:3000\n" \| git credential-osxkeychain erase` |
+| `Push to create is not enabled for users` (403 error) | The repo has not been created on Gitea yet, or its name does not match the remote address | Create the `churn-mlops` repo in the browser (with no checkboxes ticked); compare `git remote -v` with the address of the repo page |
+| `No such file or directory` when running `cd ~/mlops-lab/...` | You cloned the course repo somewhere else | Use the path of your own clone instead of `~/mlops-lab` |
+| `no configuration file provided: not found` | `docker compose` was run outside the `compose` folder | First `cd` to the `compose` folder of the course repo |
+| The push seems "stuck" | It is waiting for the password, or you pressed Ctrl+Z | Type the password and press Enter; to cancel, press Ctrl+C (not Ctrl+Z) |
+| `src refspec ... does not match any` | There is no branch with this name on your laptop | Check `git branch`; create the branch and commit |
+| `port is already allocated` for 3000 | Another program is using this port | Close that program |
+| `error: No pyproject.toml found in current directory` | The command was run in the course folder (`~/mlops-lab/s02`), not in your project | First `cd ~/work/churn-mlops`; if a `pyproject.toml` was created in `~/mlops-lab/s02`, delete it together with `uv.lock` and `.venv` |
+| `Failed to spawn: pre-commit` | `pre-commit` is not installed in this folder (wrong folder, or Step 3 was not done) | In `~/work/churn-mlops`, first run `uv add --dev ruff pytest pre-commit`, then `install` |
+| `No .pre-commit-config.yaml file was found` | You are on a branch that does not have this file; the hooks are active on all branches | Run `git merge main` on that branch |
+| ruff changed the file and the commit was rejected | This is normal; ruff fixed the file | Run `git add` and `git commit` again |
+| `paths are ignored: .env` | `.env` is in gitignore | For the experiment: `git add -f .env` |
+| `ModuleNotFoundError: make_dataset` in pytest | The `[tool.pytest.ini_options]` section was not added to `pyproject.toml` | See Step 3 again |
 
-<bdi dir="rtl">`git commit --no-verify` راه‌حل هیچ‌کدام از این‌ها نیست؛ پیام خطا را بخوانید و علت را رفع کنید.</bdi>
-
-</div>
+`git commit --no-verify` is not the fix for any of these; read the error message and fix the cause.

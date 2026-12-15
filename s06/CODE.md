@@ -1,45 +1,43 @@
-<div dir="rtl">
+# Session 6 Code Walkthrough
 
-# توضیح کد جلسه‌ی ۶
+In this session, four files are added to the project or replaced: `churn/evaluate.py` (replaces the Session 5 version), `scripts/list_runs.py`, `tests/test_tracking.py` and `Makefile`. The comments inside the files are short; this file explains everything in more detail.
 
-در این جلسه چهار فایل به پروژه اضافه یا جایگزین می‌شود: `churn/evaluate.py` (جای نسخه‌ی جلسه‌ی ۵)، `scripts/list_runs.py`، `tests/test_tracking.py` و `Makefile`. کامنت‌های داخل فایل‌ها انگلیسی‌اند تا ویرایشگر کد درست نشان بدهد؛ توضیح فارسی کامل اینجاست.
+How this fits with other sessions: the old job of `evaluate` (computing roc_auc and f1 and writing `metrics.json`) is the same, but now every execution is also "logged" to MLflow: the parameters, the metrics, the files and the model itself. We call this record a run, and all the runs of the project are collected in one experiment named `churn`. In Session 7, these same runs are the basis for registering a model in the Registry and for the alias named `champion`.
 
-ارتباط با جلسه‌های دیگر: کار قبلی `evaluate` (محاسبه‌ی roc_auc و f1 و نوشتن `metrics.json`) همان است، ولی حالا هر اجرا در MLflow هم «ثبت» می‌شود: پارامترها، metricها، فایل‌ها و خود مدل. به این ثبت یک run می‌گوییم و همه‌ی runهای پروژه در یک experiment به نام `churn` جمع می‌شوند. در جلسه‌ی ۷ همین runها مبنای ثبت مدل در Registry و alias به نام `champion` هستند.
+## File `src/churn/evaluate.py`
 
-## فایل `src/churn/evaluate.py`
+**What the file does:** The third stage of the pipeline, now with logging to MLflow.
 
-**کار فایل:** مرحله‌ی سوم pipeline، با اضافه شدن ثبت در MLflow.
-
-**نحوه‌ی اجرا:**
+**How to run it:**
 
 ```bash
 make train
 ```
 
-برای امتحان یک `C` دیگر (هر آزمایش یک run می‌سازد):
+To try another `C` (each experiment creates one run):
 
 ```bash
 uv run dvc exp run -S train.C=0.1
 ```
 
-برای تکرار آزمایشی که قبلاً اجرا شده، گزینه‌ی `-f` لازم است، وگرنه DVC از cache استفاده می‌کند:
+To repeat an experiment that already ran, you need the option `-f`, or DVC uses the cache:
 
 ```bash
 uv run dvc exp run -f -S train.C=0.1
 ```
 
-**ورودی و خروجی:** ورودی‌ها `models/model.joblib`، `data/processed/test.csv`، `params.yaml` و (اختیاری) `data/raw/churn.csv.dvc` برای خواندن md5 داده هستند. خروجی‌ها `metrics.json` و یک run روی سرور MLflow هستند. سرور باید روشن باشد (`docker compose up -d seaweedfs mlflow`). فایل‌های run را خود سرور MLflow در bucket به نام `mlflow` در SeaweedFS (S3) ذخیره می‌کند؛ کلاینت مستقیم با S3 حرف نمی‌زند.
+**Input and output:** The inputs are `models/model.joblib`, `data/processed/test.csv`, `params.yaml` and (optionally) `data/raw/churn.csv.dvc` to read the md5 of the data. The outputs are `metrics.json` and one run on the MLflow server. The server must be running (`docker compose up -d seaweedfs mlflow`). The MLflow server itself stores the files of the run in the bucket named `mlflow` in SeaweedFS (S3); the client does not talk to S3 directly.
 
-### ثابت‌های `DEFAULT_URI` و `EXPERIMENT`
+### The constants `DEFAULT_URI` and `EXPERIMENT`
 
 ```python
 DEFAULT_URI = "http://localhost:5050"
 EXPERIMENT = "churn"
 ```
 
-آدرس پیش‌فرض سرور MLflow روی همین لپ‌تاپ است (پورت ۵۰۵۰ در compose). نام experiment مثل یک پوشه‌ی منطقی است که همه‌ی runهای این پروژه داخلش جمع می‌شوند.
+The default address of the MLflow server on this same laptop (port 5050 in compose). The experiment name is like a logical folder in which all the runs of this project are collected.
 
-### تابع `score`
+### The function `score`
 
 ```python
 proba = model.predict_proba(X)[:, 1]
@@ -49,9 +47,9 @@ return {
 }
 ```
 
-این تابع از جلسه‌ی ۵ تغییری نکرده است. `roc_auc` با خود احتمال‌ها محاسبه می‌شود (بدون آستانه). `f1` پیش‌بینی قطعی می‌خواهد و آن را از مقایسه‌ی احتمال با `threshold` می‌گیریم.
+This function has not changed since Session 5. `roc_auc` is computed from the probabilities themselves (without a threshold). `f1` needs a hard prediction, and we get it by comparing the probability with `threshold`.
 
-### تابع `flatten`
+### The function `flatten`
 
 ```python
 for key, value in d.items():
@@ -62,9 +60,9 @@ for key, value in d.items():
         out[name] = value
 ```
 
-سرور MLflow پارامترها را فقط به شکل «نام: مقدار» (تخت) می‌پذیرد، ولی `params.yaml` تو در تو است (بخش `train` شامل `C` و `max_iter`). این تابع بخش‌های تو در تو را با نقطه به هم می‌چسباند، مثلاً `{'train': {'C': 0.1}}` می‌شود `{'train.C': 0.1}`. تابع بازگشتی (recursive) است، یعنی برای دیکشنری‌های داخلی خودش را دوباره صدا می‌زند و با هر عمقی کار می‌کند. اگر `flatten` خراب شود، نام پارامترها در UI عوض می‌شود.
+The MLflow server accepts parameters only in a flat "name: value" form, but `params.yaml` is nested (the `train` section contains `C` and `max_iter`). This function joins the nested sections with a dot; for example `{'train': {'C': 0.1}}` becomes `{'train.C': 0.1}`. The function is recursive, that is, it calls itself again for inner dictionaries, so it works at any depth. If `flatten` breaks, the parameter names change in the UI.
 
-### تابع `data_md5`
+### The function `data_md5`
 
 ```python
 dvc_file = pathlib.Path(raw_path + ".dvc")
@@ -73,17 +71,17 @@ if not dvc_file.exists():
 return yaml.safe_load(dvc_file.read_text())["outs"][0]["md5"]
 ```
 
-ابزار DVC برای هر نسخه‌ی داده یک اثر انگشت (md5) در فایل `churn.csv.dvc` ثبت می‌کند. آن را به‌عنوان tag در run می‌گذاریم تا بعداً بدانیم این مدل با کدام نسخه‌ی داده ساخته شده است؛ یعنی داده، کد و پارامتر با هم ردیابی می‌شوند. فایل `.dvc` یک YAML است که `outs` آن فهرست است و عنصر اولش همان داده‌ی ماست. اگر فایل نبود (مثلاً در تست)، مقدار `"unknown"` برمی‌گردد و خطا نمی‌دهد.
+DVC records a fingerprint (md5) for each version of the data in the file `churn.csv.dvc`. We put it in the run as a tag, so that later we know which data version this model was built with; that is, data, code and parameters are tracked together. The `.dvc` file is a YAML whose `outs` is a list, and its first element is our data. If the file is missing (for example in a test), the value `"unknown"` is returned and there is no error.
 
-### تابع `tracking_uri`
+### The function `tracking_uri`
 
 ```python
 return os.environ.get("MLFLOW_TRACKING_URI", DEFAULT_URI)
 ```
 
-آدرس سرور را از متغیر محیطی (فایل `.env`) می‌خوانیم تا بدون تغییر کد بتوان به سرور دیگری وصل شد. مثلاً تست‌ها آن را روی یک فایل SQLite موقت می‌گذارند.
+We read the server address from an environment variable (the `.env` file), so that you can connect to another server without changing the code. For example, the tests set it to a temporary SQLite file.
 
-### تابع `check_server`
+### The function `check_server`
 
 ```python
 try:
@@ -95,11 +93,11 @@ except requests.RequestException as e:
     ) from e
 ```
 
-اگر سرور MLflow خاموش باشد، خود MLflow چند دقیقه تلاش مجدد می‌کند و دانشجو فقط یک خطای طولانی و گیج‌کننده می‌بیند. این تابع قبلش با یک درخواست ساده به `/health` (حداکثر ۳ ثانیه) سرور را می‌آزماید و در صورت مشکل با پیام روشن متوقف می‌شود.
+If the MLflow server is stopped, MLflow itself retries for several minutes, and the student sees only one long and confusing error. Before that, this function tests the server with a simple request to `/health` (at most 3 seconds) and, if there is a problem, stops with a clear message.
 
-دلیل مهم‌تر: اگر بی‌صدا از ثبت صرف‌نظر می‌کردیم، `dvc repro` موفق می‌شد ولی run گم می‌شد؛ و چون DVC دفعه‌ی بعد تغییری نمی‌بیند، `evaluate` دوباره اجرا نمی‌شد. پس خطا بهتر است. `SystemExit` با یک رشته برنامه را با همان پیام و بدون traceback طولانی متوقف می‌کند و `from e` علت اصلی را به استثنای جدید وصل می‌کند. اگر آدرس با `http` شروع نشود (مثلاً `sqlite:///...` در تست‌ها)، سرور HTTP وجود ندارد و بررسی رد می‌شود.
+The more important reason: if we silently skipped logging, `dvc repro` would succeed but the run would be lost; and because DVC sees no change the next time, `evaluate` would not run again. So an error is better. `SystemExit` with a string stops the program with exactly that message and without a long traceback, and `from e` attaches the original cause to the new exception. If the address does not start with `http` (for example `sqlite:///...` in the tests), there is no HTTP server and the check is skipped.
 
-### تابع `log_run`
+### The function `log_run`
 
 ```python
 mlflow.set_tracking_uri(uri)
@@ -113,7 +111,7 @@ with mlflow.start_run(run_name=run_name) as run:
     mlflow.log_artifact(config)
 ```
 
-این تابع هسته‌ی جلسه است. ابتدا به کلاینت می‌گوییم کجا بنویسد و experiment را انتخاب می‌کنیم (اگر نبود ساخته می‌شود). سپس داخل یک run ثبت می‌کنیم: `params` تنظیمات (C، threshold، seed و ...) تا بدانیم نتیجه با چه تنظیماتی آمده، `metrics` عددهای ارزیابی، tag به نام `data_md5` نسخه‌ی داده، و `artifacts` فایل‌های `metrics.json` و `params.yaml`. بلوک `with` تضمین می‌کند run در پایان، حتی با خطا، درست بسته شود (FINISHED یا FAILED). commit گیت را خود MLflow ثبت می‌کند و ما فقط نسخه‌ی داده را اضافه می‌کنیم. همه‌ی پارامترها در MLflow به‌صورت رشته ذخیره می‌شوند.
+This function is the core of the session. First we tell the client where to write and we choose the experiment (it is created if it does not exist). Then we log inside a run: the `params` are the settings (C, threshold, seed, ...) so that we know which settings produced the result, the `metrics` are the evaluation numbers, the tag named `data_md5` is the data version, and the `artifacts` are the files `metrics.json` and `params.yaml`. The `with` block guarantees that the run is closed correctly at the end, even with an error (FINISHED or FAILED). MLflow itself logs the git commit, and we only add the data version. All the parameters are stored as strings in MLflow.
 
 ```python
 mlflow.sklearn.log_model(
@@ -124,9 +122,9 @@ mlflow.sklearn.log_model(
 )
 ```
 
-این بخش خود مدل را در قالب MLflow ذخیره می‌کند. `name="model"` نام مدل ثبت‌شده است. `signature` نوع و نام ستون‌های ورودی و خروجی است که از روی داده‌ی نمونه حدس زده می‌شود (خروجی ما احتمال ترک است)؛ بعداً یک سرویس می‌تواند ورودی نادرست را با آن تشخیص دهد. `input_example` پنج سطر نمونه‌ی ورودی است که کنار مدل ذخیره می‌شود. تابع در پایان شناسه‌ی run را برمی‌گرداند.
+This part saves the model itself in the MLflow format. `name="model"` is the name of the logged model. The `signature` is the type and name of the input and output columns, guessed from the sample data (our output is the churn probability); later a service can use it to detect a wrong input. The `input_example` is five sample input rows stored next to the model. At the end, the function returns the run ID.
 
-### تابع `main`
+### The function `main`
 
 ```python
 pathlib.Path("metrics.json").write_text(json.dumps(metrics, indent=2))
@@ -134,25 +132,25 @@ print(metrics)
 run_id = log_run(model, df, p, metrics, config)
 ```
 
-ترتیب مهم است: اول `metrics.json` نوشته می‌شود، چون `log_run` آن را به‌عنوان artifact می‌خواند. در پیام پایانی `run_id[:8]` فقط هشت کاراکتر اول شناسه را چاپ می‌کند.
+The order matters: first `metrics.json` is written, because `log_run` reads it as an artifact. In the final message, `run_id[:8]` prints only the first eight characters of the ID.
 
-## فایل `scripts/list_runs.py`
+## File `scripts/list_runs.py`
 
-**کار فایل:** بدون باز کردن مرورگر، runهای experiment به نام `churn` را در ترمینال به‌صورت جدول کوچک نشان می‌دهد: نام run، مقدار C، threshold، roc_auc و f1، با جدیدترین run در بالا.
+**What the file does:** Without opening the browser, it shows the runs of the experiment named `churn` in the terminal as a small table: the run name, the value of C, threshold, roc_auc and f1, with the newest run at the top.
 
-**نحوه‌ی اجرا** (سرور MLflow باید روشن باشد):
+**How to run it** (the MLflow server must be running):
 
 ```bash
 make runs
 ```
 
-**ورودی و خروجی:** ورودی runهای ثبت‌شده در MLflow است. خروجی فقط چاپ روی صفحه است و چیزی نوشته نمی‌شود. از توابع `churn.evaluate` استفاده می‌کند، پس همان بررسی سالم بودن سرور اینجا هم هست.
+**Input and output:** The input is the runs logged in MLflow. The output is only printed on the screen, and nothing is written. It uses functions from `churn.evaluate`, so the same server health check is also here.
 
 ```python
 runs = mlflow.search_runs(experiment_names=[EXPERIMENT], order_by=["start_time DESC"])
 ```
 
-تابع `search_runs` یک DataFrame برمی‌گرداند که هر سطرش یک run است. ستون‌ها نام‌های بلند دارند: `params.*` پارامترها، `metrics.*` عددها و `tags.*` برچسب‌ها. گزینه‌ی `order_by` مرتب‌سازی را سمت سرور انجام می‌دهد و `start_time DESC` یعنی جدیدترین اول.
+The function `search_runs` returns a DataFrame in which each row is a run. The columns have long names: `params.*` are the parameters, `metrics.*` are the numbers and `tags.*` are the tags. The option `order_by` does the sorting on the server side, and `start_time DESC` means newest first.
 
 ```python
 names = {
@@ -165,7 +163,7 @@ names = {
 }
 ```
 
-این نقشه‌ی «نام ستون در MLflow به نام کوتاه برای نمایش» است.
+This is the map from "column name in MLflow" to "short display name".
 
 ```python
 if runs.empty:
@@ -176,21 +174,21 @@ else:
     print(table.to_string(index=False))
 ```
 
-اگر هنوز runی نباشد، به‌جای خطای `KeyError` یک پیام روشن چاپ می‌شود. در غیر این صورت `list(names)` کلیدهای دیکشنری را می‌دهد و فقط همین ستون‌ها نگه داشته می‌شوند. استفاده از `reindex` به‌جای براکت مهم است: اگر ستونی هنوز در هیچ runی نباشد (مثلاً runی که پیش از ثبت پارامترها شکست خورده)، آن ستون خالی (NaN) نشان داده می‌شود و برنامه نمی‌شکند. شناسه‌ی run ۳۲ کاراکتر است و هشت کاراکتر اول برای نمایش کافی است. گزینه‌ی `index=False` شماره‌ی سطر را چاپ نمی‌کند.
+If there is no run yet, a clear message is printed instead of a `KeyError`. Otherwise `list(names)` gives the keys of the dictionary and only these columns are kept. Using `reindex` instead of brackets is important: if a column is not yet in any run (for example a run that failed before logging the parameters), that column is shown empty (NaN) and the program does not break. The run ID has 32 characters, and the first eight are enough for display. The option `index=False` does not print the row number.
 
-## فایل `tests/test_tracking.py`
+## File `tests/test_tracking.py`
 
-**کار فایل:** کد ثبت در MLflow را می‌سنجد. نکته‌ی مهم این است که این تست‌ها به سرور MLflow و Docker نیاز ندارند. به‌جای سرور، یک پایگاه داده‌ی SQLite موقت در پوشه‌ی موقت pytest ساخته می‌شود؛ پس همه‌جا، حتی بدون اینترنت و بدون compose، اجرا می‌شوند.
+**What the file does:** It checks the MLflow logging code. The important point is that these tests need no MLflow server and no Docker. Instead of a server, a temporary SQLite database is created in the temporary folder of pytest; so they run anywhere, even without internet and without compose.
 
-**نحوه‌ی اجرا:**
+**How to run it:**
 
 ```bash
 make test
 ```
 
-تست `log_run` کندتر است (حدود ۲۰ ثانیه) چون ذخیره‌ی مدل در MLflow کار سنگینی است.
+The `log_run` test is slower (about 20 seconds), because saving the model in MLflow is heavy work.
 
-### تست `test_flatten_nested_params`
+### Test `test_flatten_nested_params`
 
 ```python
 assert flatten({"train": {"C": 0.1, "max_iter": 500}, "seed": 1}) == {
@@ -200,25 +198,25 @@ assert flatten({"train": {"C": 0.1, "max_iter": 500}, "seed": 1}) == {
 }
 ```
 
-اگر `flatten` خراب شود، نام پارامترها در UI عوض می‌شود (مثلاً `train.C` نمی‌ماند) و `list_runs.py` ستون C را پیدا نمی‌کند.
+If `flatten` breaks, the parameter names change in the UI (for example `train.C` is no longer there), and `list_runs.py` cannot find the C column.
 
-### تست `test_check_server_fails_fast_when_server_is_down`
+### Test `test_check_server_fails_fast_when_server_is_down`
 
 ```python
 with pytest.raises(SystemExit, match="not reachable"):
     check_server("http://127.0.0.1:1")
 ```
 
-روی پورت ۱ هیچ سرویسی گوش نمی‌دهد، پس اتصال بلافاصله رد می‌شود. انتظار داریم `SystemExit` با متنی شامل `not reachable` بیاید؛ گزینه‌ی `match` متن پیام را با regex می‌سنجد. برای دانشجو مهم است که به‌جای چند دقیقه انتظار، پیام روشن ببیند.
+No service listens on port 1, so the connection is refused immediately. We expect a `SystemExit` with a text that contains `not reachable`; the option `match` checks the message text with a regex. What matters to the student is to see a clear message instead of waiting for minutes.
 
-### تست `test_log_run_writes_params_metrics_and_artifacts`
+### Test `test_log_run_writes_params_metrics_and_artifacts`
 
 ```python
 monkeypatch.chdir(tmp_path)
 monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{tmp_path}/mlflow.db")
 ```
 
-این تست کل مسیر ثبت را واقعاً اجرا می‌کند، ولی روی SQLite موقت. دو fixture از pytest استفاده شده: `tmp_path` یک پوشه‌ی موقت یکتا برای همین تست می‌دهد، و `monkeypatch` محیط (پوشه‌ی جاری و متغیر محیطی) را موقتاً تغییر می‌دهد و بعد از تست خودکار برمی‌گرداند. پس به پروژه و `.env` واقعی دانشجو دست نمی‌زند. تغییر پوشه‌ی جاری باعث می‌شود فایل‌های `metrics.json` و `mlruns` در پروژه‌ی واقعی ساخته نشوند.
+This test really runs the whole logging path, but on a temporary SQLite database. It uses two pytest fixtures: `tmp_path` gives a unique temporary folder for this test, and `monkeypatch` changes the environment (the current folder and an environment variable) temporarily and restores it automatically after the test. So it does not touch the student's real project and `.env`. Changing the current folder keeps the files `metrics.json` and `mlruns` from being created in the real project.
 
 ```python
 client = mlflow.MlflowClient()
@@ -227,28 +225,26 @@ assert run.data.params["train.C"] == "0.5"
 assert run.data.tags["data_md5"] == "unknown"
 ```
 
-کلاس `MlflowClient` برای خواندن چیزهایی است که ثبت شده و آدرس را از همان متغیر محیطی می‌گیرد. MLflow همه‌ی پارامترها را رشته ذخیره می‌کند، پس مقدار `"0.5"` است نه عدد `0.5`. فایل `churn.csv.dvc` در پوشه‌ی موقت نیست، پس md5 برابر `"unknown"` است.
+The class `MlflowClient` is for reading what was logged, and it takes the address from the same environment variable. MLflow stores all the parameters as strings, so the value is `"0.5"`, not the number `0.5`. The file `churn.csv.dvc` is not in the temporary folder, so the md5 is `"unknown"`.
 
 ```python
 logged = client.search_logged_models(experiment_ids=[run.info.experiment_id])
 assert [m.source_run_id for m in logged] == [run_id]
 ```
 
-در MLflow 3 مدل در artifactهای run نیست؛ به‌صورت «logged model» جدا ثبت می‌شود. باید دقیقاً یک مدل باشد و منبعش همین run.
+In MLflow 3 the model is not in the artifacts of the run; it is logged separately as a "logged model". There must be exactly one model, and its source is this run.
 
-## فایل `Makefile`
+## File `Makefile`
 
 ```makefile
 runs:
 	uv run python scripts/list_runs.py
 ```
 
-در این جلسه هدف تازه‌ی `runs` اضافه شده که جدول runها را چاپ می‌کند. هدف `train` همچنان `uv run dvc repro` است، ولی حالا مرحله‌ی evaluate هر بار یک run در MLflow هم ثبت می‌کند، پس سرور MLflow باید روشن باشد. هدف `test` به سرور نیاز ندارد. یادآوری: خط‌های دستور (recipe) باید با TAB شروع شوند.
+In this session the new target `runs` is added, which prints the table of runs. The `train` target is still `uv run dvc repro`, but now the evaluate stage also logs one run to MLflow every time, so the MLflow server must be running. The `test` target does not need the server. Reminder: recipe lines must start with a TAB.
 
-## پرسش‌هایی برای فکر کردن
+## Questions to think about
 
-- اگر `check_server` وجود نداشت و سرور خاموش بود، چه بلایی سر `dvc repro` و نتیجه‌ی آزمایش می‌آمد؟
-- چرا `flatten` بازگشتی نوشته شده و اگر بخش‌های `params.yaml` سه سطح تو در تو بودند چه می‌شد؟
-- چه فرقی دارد که تست‌ها از SQLite موقت استفاده کنند یا از سرور واقعی روی پورت ۵۰۵۰؟
-
-</div>
+- If `check_server` did not exist and the server was stopped, what would happen to `dvc repro` and to the result of the experiment?
+- Why is `flatten` written recursively, and what would happen if the sections of `params.yaml` were nested three levels deep?
+- What is the difference between the tests using a temporary SQLite database and using the real server on port 5050?

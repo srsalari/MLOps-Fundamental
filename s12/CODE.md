@@ -1,48 +1,46 @@
-<div dir="rtl">
+# Session 12 Code Walkthrough
 
-# توضیح کد جلسه‌ی ۱۲
+In Session 11 we put the service on Kubernetes with four YAML files. In this session we do two things: a new YAML file for an **Ingress** (the way in from outside), and **packaging** all the files as a chart for Helm. The Python code of the app and the Session 9 image do not change.
 
-در جلسه‌ی ۱۱ سرویس را با چهار فایل YAML روی Kubernetes بردیم. در این جلسه دو کار می‌کنیم: یک فایل YAML تازه برای **Ingress** (راه ورود از بیرون)، و **بسته‌بندی** همه‌ی فایل‌ها به شکل یک chart برای Helm. کد پایتون برنامه و image جلسه‌ی ۹ تغییر نمی‌کنند.
+Files in this session:
 
-فایل‌های این جلسه:
+- File `k8s/ingress.yaml`: the routing rule from `churn.localhost` to the Service (Step 2).
+- Folder `chart/churn-api/`: the chart itself.
+  - File `Chart.yaml`: the name and version of the package.
+  - Files `values.yaml`, `values-dev.yaml`, `values-prod.yaml`: the values.
+  - Files inside `templates/`: `_helpers.tpl`, `configmap.yaml`, `deployment.yaml`, `service.yaml`, `ingress.yaml`, `NOTES.txt`.
+  - File `.helmignore`: files that do not go into the package.
+- File `Makefile`: new variables and targets for Traefik and Helm.
+- Course repo files that you only use: `charts/traefik-41.5.0.tgz` and `k8s/traefik-values.yaml`.
+- File `preflight.sh`: readiness check before class (it is not teaching code and is not explained here).
 
-- فایل `k8s/ingress.yaml`: قانون مسیریابی `churn.localhost` به Service (گام ۲).
-- پوشه‌ی `chart/churn-api/`: خود chart.
-  - فایل `Chart.yaml`: نام و نسخه‌ی بسته.
-  - فایل `values.yaml`، `values-dev.yaml`، `values-prod.yaml`: مقدارها.
-  - فایل‌های داخل `templates/`: `_helpers.tpl`، `configmap.yaml`، `deployment.yaml`، `service.yaml`، `ingress.yaml`، `NOTES.txt`.
-  - فایل `.helmignore`: فایل‌هایی که وارد بسته نمی‌شوند.
-- فایل `Makefile`: متغیرها و هدف‌های تازه برای Traefik و Helm.
-- فایل‌های مخزن دوره که فقط استفاده می‌کنید: `charts/traefik-41.5.0.tgz` و `k8s/traefik-values.yaml`.
-- فایل `preflight.sh`: بررسی آمادگی پیش از کلاس (کد آموزشی نیست و اینجا توضیح داده نمی‌شود).
-
-کامنت‌های داخل فایل‌ها عمداً انگلیسی هستند. شرح فارسی همه‌چیز در همین فایل است.
+The comments inside the files are short; this file explains everything in more detail.
 
 ---
 
-## مفهوم پایه: Ingress و controller
+## Basic concept: Ingress and controller
 
-Ingress یک **قانون** است، نه برنامه. مثل یک برگه‌ی راهنما که می‌گوید «هر کس برای فلان نام آمد، او را به فلان اتاق ببر». کسی که برگه را می‌خواند و واقعاً آدم‌ها را هدایت می‌کند **Ingress controller** است (اینجا Traefik). اگر controller نباشد، برگه هیچ اثری ندارد؛ اگر برگه نباشد، controller نمی‌داند کجا ببرد (همان `404` گام ۱).
+An Ingress is a **rule**, not a program. It is like a guide sheet that says "whoever comes for this name, take them to that room". The one that reads the sheet and really guides the people is the **Ingress controller** (here Traefik). If there is no controller, the sheet has no effect; if there is no sheet, the controller does not know where to take the request (this is the `404` of Step 1).
 
-مسیر یک درخواست در این جلسه:
+The path of a request in this session:
 
 ```text
 curl http://churn.localhost:8080/ready
-   |  (churn.localhost = 127.0.0.1، پورت 8080 لپ‌تاپ)
+   |  (churn.localhost = 127.0.0.1, laptop port 8080)
    v
-پورت 8080 لپ‌تاپ  ->  پورت 30080 داخل node (kind extraPortMappings)
+laptop port 8080  ->  port 30080 inside the node (kind extraPortMappings)
    v
-Service به نام traefik (NodePort 30080)  ->  pod به نام traefik
-   |  Traefik سرآیند Host را می‌خواند و Ingress‌ها را نگاه می‌کند
+Service named traefik (NodePort 30080)  ->  pod named traefik
+   |  Traefik reads the Host header and looks at the Ingresses
    v
-Service به نام churn-api (پورت 80)  ->  یکی از pod‌های churn-api (پورت 8000)
+Service named churn-api (port 80)  ->  one of the churn-api pods (port 8000)
 ```
 
 ---
 
-## فایل `k8s/ingress.yaml`
+## File `k8s/ingress.yaml`
 
-**کار فایل:** به Traefik می‌گوید درخواست‌های host برابر `churn.localhost` را به Service با نام `churn-api` بده.
+**What the file does:** it tells Traefik to give requests whose host equals `churn.localhost` to the Service named `churn-api`.
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -52,15 +50,15 @@ metadata:
   namespace: churn
 ```
 
-- `apiVersion: networking.k8s.io/v1` و `kind: Ingress`: نوع منبع.
-- `namespace: churn`: Ingress باید در همان namespace Service باشد؛ قانون فقط به Service هم‌namespace اشاره می‌کند.
+- `apiVersion: networking.k8s.io/v1` and `kind: Ingress`: the resource type.
+- `namespace: churn`: an Ingress must be in the same namespace as its Service; the rule can point only to a Service in the same namespace.
 
 ```yaml
 spec:
   ingressClassName: traefik
 ```
 
-`ingressClassName` می‌گوید کدام controller این قانون را بردارد. ما فقط Traefik را داریم و در `traefik-values.yaml` پیش‌فرض است، ولی صریح نوشتن بهتر است: اگر روزی دو controller داشتید، اشتباه نمی‌شود.
+`ingressClassName` says which controller should pick up this rule. We only have Traefik and it is the default in `traefik-values.yaml`, but writing it explicitly is better: if you ever have two controllers, there is no mistake.
 
 ```yaml
   rules:
@@ -76,40 +74,40 @@ spec:
                   number: 80
 ```
 
-- `host: churn.localhost`: شرط اول. فقط درخواست‌هایی که سرآیند `Host` آن‌ها این نام است. همین است که host-based routing را می‌سازد. برای دو سرویس، دو `rules` با دو `host` می‌نویسید.
-- `path: /` و `pathType: Prefix`: شرط دوم. هر مسیری که با `/` شروع شود (یعنی همه‌چیز). با `path: /api` فقط آدرس‌های زیر `/api` می‌آمدند.
-- `backend.service`: مقصد. نام Service (`churn-api`، از جلسه‌ی ۱۱) و پورت **Service** (۸۰، نه ۸۰۰۰ پورت container).
+- `host: churn.localhost`: the first condition. Only requests whose `Host` header has this name. This is what creates host-based routing. For two services, you write two `rules` with two `host` values.
+- `path: /` and `pathType: Prefix`: the second condition. Any path that starts with `/` (that is, everything). With `path: /api`, only addresses under `/api` would match.
+- `backend.service`: the destination. The Service name (`churn-api`, from Session 11) and the **Service** port (80, not 8000 which is the container port).
 
 ---
 
-## مفهوم پایه: Helm و template
+## Basic concept: Helm and templates
 
-Helm یک **موتور قالب** است. فایل‌های YAML را با جاهای خالی می‌نویسید و Helm با مقدار‌ها پرشان می‌کند:
+Helm is a **template engine**. You write YAML files with blanks, and Helm fills them in with values:
 
 ```text
-templates/*.yaml  +  values (values.yaml + -f فایل + --set)   ->   YAML نهایی   ->   cluster
+templates/*.yaml  +  values (values.yaml + -f FILE + --set)   ->   final YAML   ->   cluster
 ```
 
-جاهای خالی داخل `{{ ... }}` هستند. چند تکه‌ی مهم این زبان (زبان قالب Go):
+The blanks are inside `{{ ... }}`. A few important pieces of this language (the Go template language):
 
-| تکه | معنی |
+| Piece | Meaning |
 |---|---|
-| `{{ .Values.replicaCount }}` | مقدار `replicaCount` از فایل‌های values |
-| `{{ .Release.Name }}` | نام release (آنچه بعد از `helm install` می‌نویسید) |
-| `{{ .Chart.Name }}`، `{{ .Chart.AppVersion }}` | مقدار‌هایی از `Chart.yaml` |
-| `{{ ... \| quote }}` | مقدار را داخل کوتیشن بگذار (برای رشته‌ها در YAML ضروری است) |
-| `{{ .Values.image.tag \| default .Chart.AppVersion }}` | اگر مقدار خالی بود، پیش‌فرض را بگذار |
-| `{{ include "نام" . }}` | یک تکه‌ی نام‌دار (از `_helpers.tpl`) را همین‌جا بگذار |
-| `\| nindent 4` | خروجی را با خط جدید و ۴ فاصله بنویس (برای تورفتگی درست YAML) |
-| `{{ toYaml .Values.resources }}` | یک ساختار را به YAML تبدیل کن |
-| `{{- if ... }} ... {{- end }}` | فقط اگر شرط برقرار بود بنویس |
-| `{{- ` و ` -}}` | خط خالی اطراف را نخور (علامت `-` فاصله‌ها را پاک می‌کند) |
+| `{{ .Values.replicaCount }}` | The value of `replicaCount` from the values files |
+| `{{ .Release.Name }}` | The release name (what you write after `helm install`) |
+| `{{ .Chart.Name }}`, `{{ .Chart.AppVersion }}` | Values from `Chart.yaml` |
+| `{{ ... \| quote }}` | Put the value inside quotes (necessary for strings in YAML) |
+| `{{ .Values.image.tag \| default .Chart.AppVersion }}` | If the value is empty, use the default |
+| `{{ include "NAME" . }}` | Put a named piece (from `_helpers.tpl`) right here |
+| `\| nindent 4` | Write the output with a new line and 4 spaces (for correct YAML indentation) |
+| `{{ toYaml .Values.resources }}` | Turn a structure into YAML |
+| `{{- if ... }} ... {{- end }}` | Write only if the condition is true |
+| `{{- ` and ` -}}` | Do not keep the blank space around (the `-` sign removes whitespace) |
 
-تمرین فکری: اگر نمی‌دانید یک الگو چه می‌سازد، `make helm-template` بزنید و خروجی را ببینید. این امن‌ترین راه یادگرفتن است، چون به cluster دست نمی‌زند.
+A thinking exercise: if you do not know what a template builds, run `make helm-template` and look at the output. This is the safest way to learn, because it does not touch the cluster.
 
 ---
 
-## فایل `chart/churn-api/Chart.yaml`
+## File `chart/churn-api/Chart.yaml`
 
 ```yaml
 apiVersion: v2
@@ -120,17 +118,17 @@ version: 0.1.0
 appVersion: "0.7.0"
 ```
 
-- `apiVersion: v2`: نسخه‌ی قالب chart (برای Helm نسخه‌ی ۳ و ۴).
-- `name`: نام chart؛ باید با نام پوشه یکی باشد.
-- `type: application`: یعنی chart چیزی نصب می‌کند (نوع دیگر `library` است).
-- `version`: نسخه‌ی **بسته**. هر وقت یک template عوض کردید بالا ببرید (`0.1.1`، `0.2.0`).
-- `appVersion`: نسخه‌ی **برنامه‌ی داخل** chart. ما از آن به‌عنوان tag پیش‌فرض image استفاده می‌کنیم. دقت کنید این فقط یک عدد اطلاعاتی است: وقتی با `--set image.tag=0.7.1` tag را عوض کردید، ستون `APP VERSION` در `helm list` همان `0.7.0` می‌ماند.
+- `apiVersion: v2`: the chart format version (for Helm versions 3 and 4).
+- `name`: the chart name; it must match the folder name.
+- `type: application`: the chart installs something (the other type is `library`).
+- `version`: the version of the **package**. Raise it whenever you change a template (`0.1.1`, `0.2.0`).
+- `appVersion`: the version of the **app inside** the chart. We use it as the default image tag. Note that this is only an informational number: when you change the tag with `--set image.tag=0.7.1`, the `APP VERSION` column in `helm list` stays `0.7.0`.
 
 ---
 
-## فایل `chart/churn-api/values.yaml`
+## File `chart/churn-api/values.yaml`
 
-**کار فایل:** همه‌ی چیزهایی که قابل تنظیم‌اند، با مقدار پیش‌فرض. هر محیط فقط تفاوت‌هایش را می‌نویسد.
+**What the file does:** everything that can be configured, with default values. Each environment writes only its differences.
 
 ```yaml
 replicaCount: 2
@@ -141,10 +139,10 @@ image:
   pullPolicy: IfNotPresent
 ```
 
-- `replicaCount`: تعداد pod. همان `replicas` جلسه‌ی ۱۱.
-- `image.repository`: نشانی کامل image بدون tag. جدا نوشتن repository و tag اجازه می‌دهد فقط tag را عوض کنید.
-- `image.tag: ""`: خالی یعنی «از `appVersion` استفاده کن» (`0.7.0`).
-- `pullPolicy: IfNotPresent`: اگر image روی node هست دوباره دانلود نکن.
+- `replicaCount`: the number of pods. The same as `replicas` in Session 11.
+- `image.repository`: the full image address without a tag. Writing repository and tag separately lets you change only the tag.
+- `image.tag: ""`: empty means "use `appVersion`" (`0.7.0`).
+- `pullPolicy: IfNotPresent`: if the image is already on the node, do not download it again.
 
 ```yaml
 config:
@@ -153,7 +151,7 @@ config:
   predictThreshold: "0.5"
 ```
 
-سه مقدار ConfigMap جلسه‌ی ۱۱ با نام camelCase (رسم Helm). `predictThreshold` عمداً رشته (داخل کوتیشن) است، چون در ConfigMap همه‌چیز رشته است.
+The three ConfigMap values of Session 11 with camelCase names (the Helm convention). `predictThreshold` is a string (in quotes) on purpose, because in a ConfigMap everything is a string.
 
 ```yaml
 service:
@@ -166,9 +164,9 @@ ingress:
   path: /
 ```
 
-- `service.port`: پورت Service (و پورتی که Ingress به آن اشاره می‌کند). یک بار اینجا می‌نویسیم و در دو template استفاده می‌شود؛ این یعنی دو جا هیچ‌وقت ناهماهنگ نمی‌شوند.
-- `ingress.enabled`: کلید روشن/خاموش کردن Ingress؛ در `templates/ingress.yaml` با `if` خوانده می‌شود.
-- `ingress.host`: همان `churn.localhost`.
+- `service.port`: the Service port (and the port the Ingress points to). We write it once here and it is used in two templates; this means the two places can never get out of sync.
+- `ingress.enabled`: a switch to turn the Ingress on or off; it is read with an `if` in `templates/ingress.yaml`.
+- `ingress.host`: the same `churn.localhost`.
 
 ```yaml
 resources:
@@ -180,11 +178,11 @@ resources:
     memory: 512Mi
 ```
 
-همان عددهای جلسه‌ی ۱۱. تمام ساختار با `toYaml` در Deployment گذاشته می‌شود، پس هر کلید داخلش (مثلاً `ephemeral-storage`) بدون تغییر template کار می‌کند.
+The same numbers as Session 11. The whole structure is placed in the Deployment with `toYaml`, so any key inside it (for example `ephemeral-storage`) works without changing the template.
 
 ---
 
-## فایل‌های `values-dev.yaml` و `values-prod.yaml`
+## Files `values-dev.yaml` and `values-prod.yaml`
 
 ```yaml
 # values-dev.yaml
@@ -207,18 +205,18 @@ ingress:
   host: prod.churn.localhost
 ```
 
-فقط **تفاوت‌ها** را می‌نویسند؛ چیزهایی که ننوشته‌اند از `values.yaml` می‌آید. Helm فایل‌ها را روی هم می‌ریزد (merge): اول `values.yaml`، بعد `-f`، بعد `--set` (هر چه دیرتر باشد قوی‌تر است). دو تصمیم مهم:
+They write only the **differences**; whatever they leave out comes from `values.yaml`. Helm merges the files: first `values.yaml`, then `-f`, then `--set` (the later one is stronger). Two important decisions:
 
-- dev مدل را با alias دنبال می‌کند (`@champion`)، تا تیم همیشه تازه‌ترین مدل را ببیند.
-- prod نسخه‌ی عددی (`models:/churn/2`) را می‌گیرد، تا تغییر alias در MLflow، production را ناگهان عوض نکند؛ برای عوض کردن مدل prod باید یک `helm upgrade` آگاهانه (و بازبینی‌شده) بزنید.
+- dev follows the model by alias (`@champion`), so the team always sees the newest model.
+- prod takes a numbered version (`models:/churn/2`), so a change of the alias in MLflow does not suddenly change production; to change the prod model you must run a deliberate (and reviewed) `helm upgrade`.
 
-نکته: merge روی **map‌ها** کلید به کلید است (مثلاً `config.modelUri` فقط همان یک کلید را عوض می‌کند و `mlflowTrackingUri` از پیش‌فرض می‌ماند)، ولی **فهرست‌ها** کامل جایگزین می‌شوند.
+Note: merging on **maps** works key by key (for example `config.modelUri` changes only that one key and `mlflowTrackingUri` stays from the default), but **lists** are replaced completely.
 
 ---
 
-## فایل `chart/churn-api/templates/_helpers.tpl`
+## File `chart/churn-api/templates/_helpers.tpl`
 
-فایلی که با `_` شروع شود هیچ شیء Kubernetes نمی‌سازد؛ فقط تکه‌های نام‌دار تعریف می‌کند که فایل‌های دیگر با `include` صدایشان می‌زنند.
+A file that starts with `_` creates no Kubernetes object; it only defines named pieces that other files call with `include`.
 
 ```text
 {{- define "churn-api.name" -}}
@@ -226,7 +224,7 @@ ingress:
 {{- end -}}
 ```
 
-`churn-api.name`: نام chart (حداکثر ۶۳ نویسه، محدودیت Kubernetes برای نام‌ها).
+`churn-api.name`: the chart name (at most 63 characters, the Kubernetes limit for names).
 
 ```text
 {{- define "churn-api.fullname" -}}
@@ -238,7 +236,7 @@ ingress:
 {{- end -}}
 ```
 
-`churn-api.fullname`: نام هر شیء. اگر نام release شامل نام chart باشد (مثل `churn-api`) همان را می‌گذارد؛ وگرنه `RELEASE-CHART`. نتیجه: با release به نام `churn-api` همه‌ی نام‌ها همان‌هایی هستند که در جلسه‌ی ۱۱ داشتیم (`churn-api`، `churn-api-config`). اگر release را `prod` بنامید، نام‌ها `prod-churn-api` می‌شوند. از همین رو دو release با نام یکسان (`churn-api`) را در دو namespace جدا ساختیم.
+`churn-api.fullname`: the name of every object. If the release name contains the chart name (like `churn-api`), it uses that; otherwise `RELEASE-CHART`. The result: with a release named `churn-api`, all names are the ones we had in Session 11 (`churn-api`, `churn-api-config`). If you name the release `prod`, the names become `prod-churn-api`. This is why we created two releases with the same name (`churn-api`) in two separate namespaces.
 
 ```text
 {{- define "churn-api.selectorLabels" -}}
@@ -247,7 +245,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 ```
 
-`selectorLabels`: دو label که Deployment و Service با آن‌ها pod‌ها را پیدا می‌کنند (به‌جای `app: churn-api` جلسه‌ی ۱۱؛ این نام‌ها استاندارد Kubernetes هستند). `instance` باعث می‌شود دو release هم‌نام chart در یک namespace قاطی نشوند. **این label‌ها را بعد از اولین نصب عوض نکنید**: `selector` یک Deployment غیرقابل تغییر است.
+`selectorLabels`: the two labels that the Deployment and the Service use to find the pods (instead of `app: churn-api` from Session 11; these names are the Kubernetes standard). `instance` keeps two releases of the same chart in one namespace from getting mixed up. **Do not change these labels after the first install**: the `selector` of a Deployment cannot be changed.
 
 ```text
 {{- define "churn-api.labels" -}}
@@ -258,11 +256,11 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end -}}
 ```
 
-`labels`: label‌های روی همه‌ی شیء‌ها. `managed-by: Helm` همان چیزی است که جلوی `helm install` روی شیء‌های kubectl را می‌گرفت (گام ۳): Helm فقط شیء‌هایی را مدیریت می‌کند که این label را دارند.
+`labels`: the labels on all objects. `managed-by: Helm` is what stopped `helm install` on the kubectl objects (Step 3): Helm manages only objects that have this label.
 
 ---
 
-## فایل `chart/churn-api/templates/configmap.yaml`
+## File `chart/churn-api/templates/configmap.yaml`
 
 ```yaml
 apiVersion: v1
@@ -277,15 +275,15 @@ data:
   PREDICT_THRESHOLD: {{ .Values.config.predictThreshold | quote }}
 ```
 
-- نام: `churn-api-config` (همان جلسه‌ی ۱۱).
-- `namespace` نوشته نشده: Helm شیء را در namespace دستور (`-n`) می‌سازد. به همین دلیل یک chart را می‌شود در `churn` و `churn-prod` نصب کرد.
-- `| quote`: مقدار را داخل کوتیشن می‌گذارد، تا `0.5` عدد خوانده نشود.
+- The name: `churn-api-config` (the same as Session 11).
+- `namespace` is not written: Helm creates the object in the namespace of the command (`-n`). This is why one chart can be installed in both `churn` and `churn-prod`.
+- `| quote`: puts the value inside quotes, so `0.5` is not read as a number.
 
 ---
 
-## فایل `chart/churn-api/templates/deployment.yaml`
+## File `chart/churn-api/templates/deployment.yaml`
 
-ساختار همان Deployment جلسه‌ی ۱۱ است؛ فقط این بخش‌ها `{{ }}` شده‌اند:
+The structure is the same as the Session 11 Deployment; only these parts have become `{{ }}`:
 
 ```yaml
   replicas: {{ .Values.replicaCount }}
@@ -294,21 +292,21 @@ data:
       {{- include "churn-api.selectorLabels" . | nindent 6 }}
 ```
 
-تعداد pod از values، و selector از label‌های مشترک.
+The number of pods comes from values, and the selector from the shared labels.
 
 ```yaml
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
 ```
 
-**مهم‌ترین خط chart.** `include (print $.Template.BasePath "/configmap.yaml") .` متن نهایی فایل ConfigMap را می‌سازد و `sha256sum` از آن یک اثر انگشت می‌گیرد. اگر ConfigMap تغییر کند (مثلاً مدل را عوض کنید)، اثر انگشت عوض می‌شود، پس **قالب pod عوض می‌شود** و Kubernetes خودش یک rolling update می‌کند. در جلسه‌ی ۱۱ این کار را باید با دست (`rollout restart`) می‌کردید. `$` یعنی «ریشه‌ی همه‌چیز» (در درون بلوک‌های تو در تو، `.` ممکن است عوض شده باشد).
+**The most important line of the chart.** `include (print $.Template.BasePath "/configmap.yaml") .` builds the final text of the ConfigMap file, and `sha256sum` takes a fingerprint of it. If the ConfigMap changes (for example you change the model), the fingerprint changes, so **the pod template changes** and Kubernetes does a rolling update by itself. In Session 11 you had to do this by hand (`rollout restart`). `$` means "the root of everything" (inside nested blocks, `.` may have changed).
 
 ```yaml
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
 ```
 
-نشانی image از دو مقدار ساخته می‌شود. وقتی `tag` خالی است، `default` از `appVersion` (`0.7.0`) استفاده می‌کند.
+The image address is built from two values. When `tag` is empty, `default` uses `appVersion` (`0.7.0`).
 
 ```yaml
           envFrom:
@@ -316,20 +314,20 @@ data:
                 name: {{ include "churn-api.fullname" . }}-config
 ```
 
-نام ConfigMap با همان تابع نام ساخته می‌شود، پس هیچ‌وقت با فایل `configmap.yaml` ناهماهنگ نمی‌شود.
+The ConfigMap name is built with the same name function, so it can never get out of sync with the file `configmap.yaml`.
 
 ```yaml
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
 ```
 
-کل بخش `resources` از values می‌آید. عدد `12` تورفتگی است: باید برابر تورفتگی خط `resources:` به‌علاوه‌ی ۲ باشد. این جای معمول خطای `YAML parse error` است.
+The whole `resources` section comes from values. The number `12` is the indentation: it must equal the indentation of the line `resources:` plus 2. This is the usual place for a `YAML parse error`.
 
-بقیه‌ی فایل (probe‌ها، `securityContext`، `strategy`) **همان جلسه‌ی ۱۱** است و ثابت مانده؛ این‌ها هنوز مقدار قابل‌تنظیم نیستند (تکلیف بخش ۲ از شما می‌خواهد یکی از آن‌ها را قابل‌تنظیم کنید). توضیح هر کدام در [CODE.md جلسه‌ی ۱۱](../s11/CODE.md) است.
+The rest of the file (probes, `securityContext`, `strategy`) is **the same as Session 11** and has stayed fixed; these are not configurable values yet (part 2 of the homework asks you to make one of them configurable). Each of them is explained in the [Session 11 CODE.md](../s11/CODE.md).
 
 ---
 
-## فایل `chart/churn-api/templates/service.yaml`
+## File `chart/churn-api/templates/service.yaml`
 
 ```yaml
 spec:
@@ -341,11 +339,11 @@ spec:
       targetPort: http
 ```
 
-همان Service جلسه‌ی ۱۱. `selector` از label‌های مشترک می‌آید و `port` از values. `targetPort: http` به **نام** پورت container اشاره می‌کند (در Deployment، `name: http`).
+The same Service as Session 11. The `selector` comes from the shared labels and `port` from values. `targetPort: http` points to the **name** of the container port (in the Deployment, `name: http`).
 
 ---
 
-## فایل `chart/churn-api/templates/ingress.yaml`
+## File `chart/churn-api/templates/ingress.yaml`
 
 ```yaml
 {{- if .Values.ingress.enabled }}
@@ -355,25 +353,25 @@ kind: Ingress
 {{- end }}
 ```
 
-کل فایل داخل یک `if` است: با `ingress.enabled: false` هیچ شیئی ساخته نمی‌شود. بقیه همان `k8s/ingress.yaml` است، با این تفاوت که `host`، `path`، `className` و `port` از values و نام Service از `fullname` می‌آیند. با این کار Ingress هم جزو release است و با `helm rollback` یا `helm uninstall` همراه بقیه برمی‌گردد یا پاک می‌شود. به همین دلیل `k8s/ingress.yaml` را پیش از نصب chart پاک کردیم.
+The whole file is inside an `if`: with `ingress.enabled: false` no object is created. The rest is the same as `k8s/ingress.yaml`, except that `host`, `path`, `className` and `port` come from values and the Service name comes from `fullname`. This way the Ingress is part of the release too, and with `helm rollback` or `helm uninstall` it is restored or deleted together with the others. This is why we deleted `k8s/ingress.yaml` before installing the chart.
 
 ---
 
-## فایل `chart/churn-api/templates/NOTES.txt`
+## File `chart/churn-api/templates/NOTES.txt`
 
-متنی که **بعد از `helm install` و `helm upgrade`** چاپ می‌شود. می‌توانید `{{ }}` در آن بنویسید (مثلاً `.Release.Revision`، `.Values.ingress.host`). برای بسته‌ای که دیگران نصب می‌کنند، جای خوبی است برای «حالا این دستور را بزنید». این فایل شیء Kubernetes نمی‌سازد.
-
----
-
-## فایل `chart/churn-api/.helmignore`
-
-فهرست الگوهای فایل که `helm package` داخل بسته نمی‌گذارد (مثل `.git/`، فایل‌های `.swp` و `.bak`). همان `.gitignore` برای chart.
+The text that is printed **after `helm install` and `helm upgrade`**. You can write `{{ }}` in it (for example `.Release.Revision`, `.Values.ingress.host`). For a package that others install, it is a good place for "now run this command". This file creates no Kubernetes object.
 
 ---
 
-## فایل `Makefile`
+## File `chart/churn-api/.helmignore`
 
-هدف‌های قبلی (جلسه‌ی ۱ تا ۱۱) همه مانده‌اند. تازه‌ها:
+A list of file patterns that `helm package` does not put into the package (such as `.git/`, `.swp` and `.bak` files). It is the `.gitignore` of a chart.
+
+---
+
+## File `Makefile`
+
+All the old targets (Sessions 1 to 11) are still there. The new ones:
 
 ```make
 HELM = helm --kube-context $(KCTX)
@@ -386,69 +384,67 @@ NS ?= churn
 HELM_ARGS ?=
 ```
 
-- `HELM`: مثل `KUBECTL` جلسه‌ی ۱۱، همیشه `--kube-context kind-mlops` را می‌دهد، تا هیچ‌وقت به cluster دیگری نرسد.
-- `STAGE`: کدام فایل مقدار (`dev` یا `prod`). `NS`: namespace release. `HELM_ARGS`: گزینه‌های اضافه، مثل `HELM_ARGS="--set replicaCount=3"`.
-- `?=` یعنی «فقط اگر از بیرون داده نشده»: `make helm-deploy STAGE=prod NS=churn-prod`.
+- `HELM`: like `KUBECTL` in Session 11, it always passes `--kube-context kind-mlops`, so it never reaches another cluster.
+- `STAGE`: which values file (`dev` or `prod`). `NS`: the namespace of the release. `HELM_ARGS`: extra options, such as `HELM_ARGS="--set replicaCount=3"`.
+- `?=` means "only if not given from outside": `make helm-deploy STAGE=prod NS=churn-prod`.
 
-| هدف | کار |
+| Target | What it does |
 |---|---|
-| `ingress-up` | `helm upgrade --install traefik` از فایل chart آفلاین، با `traefik-values.yaml` (`--wait`، حداکثر ۱۲۰ ثانیه) |
-| `ingress-apply` | `kubectl apply -f k8s/ingress.yaml` (گام ۲) |
-| `helm-lint` | `helm lint` با فایل مقدار `STAGE` |
-| `helm-template` | `helm template`: YAML نهایی را چاپ می‌کند، به cluster دست نمی‌زند |
-| `helm-deploy` | `helm upgrade --install` با `--create-namespace`، فایل مقدار `STAGE`، و `--wait` |
-| `helm-status` | `helm list`، `helm history` و `kubectl get` برای namespace |
+| `ingress-up` | `helm upgrade --install traefik` from the offline chart file, with `traefik-values.yaml` (`--wait`, at most 120 seconds) |
+| `ingress-apply` | `kubectl apply -f k8s/ingress.yaml` (Step 2) |
+| `helm-lint` | `helm lint` with the values file of `STAGE` |
+| `helm-template` | `helm template`: prints the final YAML, does not touch the cluster |
+| `helm-deploy` | `helm upgrade --install` with `--create-namespace`, the values file of `STAGE`, and `--wait` |
+| `helm-status` | `helm list`, `helm history` and `kubectl get` for the namespace |
 | `helm-rollback` | `helm rollback RELEASE REV`: `make helm-rollback REV=2` |
-| `helm-uninstall` | `helm uninstall` (namespace می‌ماند) |
+| `helm-uninstall` | `helm uninstall` (the namespace stays) |
 
-`helm upgrade --install` هم برای نصب و هم برای به‌روزرسانی کار می‌کند؛ برای همین یک هدف `helm-deploy` کافی است. `--wait` تا آماده شدن pod‌ها (یا پایان `--timeout`) صبر می‌کند، پس اگر چیزی خراب باشد دستور با خطا تمام می‌شود و شما همان لحظه می‌فهمید.
-
----
-
-## فایل `k8s/traefik-values.yaml` (از مخزن دوره)
-
-مقدارهای chart رسمی Traefik برای cluster ما. مهم‌ترین‌ها:
-
-- `service.spec.type: NodePort` با `ports.web.nodePort: 30080` و `ports.websecure.nodePort: 30443`: چون kind load balancer ندارد، Traefik روی دو پورت ثابت node باز می‌شود، و `kind-config.yaml` همان دو را به ۸۰۸۰ و ۸۴۴۳ لپ‌تاپ وصل کرده است. (در نسخه‌ی ۴۱ chart نوع Service زیر `service.spec` است؛ نوشتن `service.type` نادیده گرفته می‌شود و Service از نوع `LoadBalancer` با `EXTERNAL-IP` بی‌پایانِ `<pending>` می‌ماند.)
-- `ingressClass.isDefaultClass: true`: Ingress‌های بدون `ingressClassName` هم به Traefik می‌رسند.
-- `providers.kubernetesGateway.enabled: false`: Gateway API خاموش است (فقط پیش‌نمایش).
-- `nodeSelector` با `ingress-ready: "true"`: pod روی node‌ای می‌رود که در `kind-config.yaml` این label را گرفته و پورت‌ها را دارد.
-- `resources`: Traefik حدود ۵۰ مگابایت حافظه می‌گیرد؛ سقف ۲۵۶ مگابایت گذاشته‌ایم.
+`helm upgrade --install` works for both installing and updating; this is why one target, `helm-deploy`, is enough. `--wait` waits until the pods are ready (or until `--timeout` ends), so if something is broken, the command ends with an error and you know right away.
 
 ---
 
-## دستورهای Helm که در این جلسه می‌زنید
+## File `k8s/traefik-values.yaml` (from the course repo)
 
-| دستور | کار |
+The values of the official Traefik chart for our cluster. The most important ones:
+
+- `service.spec.type: NodePort` with `ports.web.nodePort: 30080` and `ports.websecure.nodePort: 30443`: because kind has no load balancer, Traefik opens on two fixed node ports, and `kind-config.yaml` connected those two to laptop ports 8080 and 8443. (In version 41 of the chart the Service type is under `service.spec`; writing `service.type` is ignored and the Service stays of type `LoadBalancer` with an endless `<pending>` `EXTERNAL-IP`.)
+- `ingressClass.isDefaultClass: true`: Ingresses without an `ingressClassName` also go to Traefik.
+- `providers.kubernetesGateway.enabled: false`: Gateway API is off (preview only).
+- `nodeSelector` with `ingress-ready: "true"`: the pod goes to the node that got this label in `kind-config.yaml` and has the ports.
+- `resources`: Traefik uses about 50 MB of memory; we set a ceiling of 256 MB.
+
+---
+
+## The Helm commands you run in this session
+
+| Command | What it does |
 |---|---|
-| `helm lint CHART` | chart را بررسی کن (خطای template و ساختار) |
-| `helm template RELEASE CHART -f ...` | YAML نهایی را چاپ کن؛ به cluster دست نمی‌زند |
-| `helm install RELEASE CHART -n NS --create-namespace -f ...` | نصب تازه |
-| `helm upgrade --install RELEASE CHART ...` | اگر هست به‌روز کن، اگر نیست نصب کن |
-| `--set کلید=مقدار` | یک مقدار را روی فایل‌ها override کن (برای آزمایش) |
-| `--wait --timeout 120s` | تا آماده شدن منبع‌ها صبر کن؛ وگرنه خطا |
-| `helm list -A` | همه‌ی release‌ها در همه‌ی namespace‌ها |
-| `helm status RELEASE -n NS` | وضعیت یک release |
-| `helm history RELEASE -n NS` | تاریخچه‌ی revision‌ها (با وضعیت `failed` و `superseded` و `deployed`) |
-| `helm get values RELEASE -n NS` | مقدارهای ثبت‌شده (`-a`: همه‌ی مقدارها، `--revision N`: یک revision) |
-| `helm get manifest RELEASE -n NS` | YAML که آخرین بار اعمال شد |
-| `helm rollback RELEASE REV -n NS` | برگشت به revision (یک revision تازه می‌سازد) |
-| `helm uninstall RELEASE -n NS` | release را پاک کن (namespace می‌ماند) |
-| `helm package CHART` | chart را به یک فایل `.tgz` تبدیل کن (برای اشتراک‌گذاری) |
+| `helm lint CHART` | Check the chart (template and structure errors) |
+| `helm template RELEASE CHART -f ...` | Print the final YAML; does not touch the cluster |
+| `helm install RELEASE CHART -n NS --create-namespace -f ...` | A new install |
+| `helm upgrade --install RELEASE CHART ...` | Update if it exists, install if it does not |
+| `--set KEY=VALUE` | Override one value on top of the files (for experiments) |
+| `--wait --timeout 120s` | Wait until the resources are ready; otherwise an error |
+| `helm list -A` | All releases in all namespaces |
+| `helm status RELEASE -n NS` | The status of one release |
+| `helm history RELEASE -n NS` | The revision history (with the statuses `failed`, `superseded` and `deployed`) |
+| `helm get values RELEASE -n NS` | The recorded values (`-a`: all values, `--revision N`: one revision) |
+| `helm get manifest RELEASE -n NS` | The YAML that was applied last |
+| `helm rollback RELEASE REV -n NS` | Go back to a revision (creates a new revision) |
+| `helm uninstall RELEASE -n NS` | Delete the release (the namespace stays) |
+| `helm package CHART` | Turn the chart into a `.tgz` file (for sharing) |
 
-سه تفاوت مهم با kubectl: Helm **نام و تاریخچه** نگه می‌دارد (`history`)؛ برگشتش **همه‌ی شیء‌های release** را برمی‌گرداند (ConfigMap هم)؛ و فقط شیء‌هایی را مدیریت می‌کند که خودش ساخته (برچسب `managed-by: Helm`). به همین دلیل با یک release Helm، با `kubectl set image` و `kubectl edit` کار نکنید.
+Three important differences from kubectl: Helm keeps a **name and a history** (`history`); its rollback restores **all objects of the release** (the ConfigMap too); and it manages only the objects it created itself (the label `managed-by: Helm`). This is why you should not use `kubectl set image` and `kubectl edit` on a Helm release.
 
 ---
 
-## پرسش‌هایی برای فکر کردن
+## Questions to think about
 
-1. در Ingress، `pathType: Prefix` با `path: /api` چه آدرس‌هایی را می‌گیرد؟ `/apiary` چه؟ چرا `Exact` گاهی بهتر است؟
-2. اگر دو Ingress با یک host و یک path در دو namespace بسازید، Traefik چه می‌کند؟ چرا قاعده‌ی «Ingress هم‌namespace Service» ایمنی می‌دهد؟
-3. چرا مقدار `ingress.host` در `values-dev.yaml` و `values-prod.yaml` فرق می‌کند، ولی `service.port` را در هیچ‌کدام ننوشتیم؟ چه چیزی باید باشد که یک مقدار «در فایل محیط» برود و نه «در پیش‌فرض»؟
-4. اگر خط `checksum/config` را از `deployment.yaml` پاک کنید و مدل را با `helm upgrade --set config.modelUri=models:/churn/1` عوض کنید، چه اتفاقی می‌افتد؟ `helm history` چه می‌گوید و کاربران چه می‌بینند؟ (اشاره: به جلسه‌ی ۱۱، بخش ConfigMap فکر کنید.)
-5. `helm rollback` یک revision تازه می‌سازد. چرا به‌جای «برگرداندن شمارنده» این کار را می‌کند؟ این چه فایده‌ای برای ردیابی دارد؟
-6. اگر یک بار روی release Helm با `kubectl rollout undo` برگردید، بعد `helm rollback` بزنید، چرا ممکن است pod‌ها عوض نشوند؟ (اشاره: Helm قالب جدید را با قالب *فعلی* مقایسه می‌کند.)
-7. تفاوت `helm template` و `helm install --dry-run=server` چیست؟ هر کدام را چه وقت به کار می‌برید؟
-8. چرا در prod مدل را روی یک نسخه‌ی عددی ثابت کردیم؟ چه هزینه‌ای دارد (چه کسی و چه وقت باید آن عدد را عوض کند)؟
-
-</div>
+1. In an Ingress, which addresses does `pathType: Prefix` with `path: /api` match? What about `/apiary`? Why is `Exact` sometimes better?
+2. If you create two Ingresses with the same host and the same path in two namespaces, what does Traefik do? Why does the rule "the Ingress is in the same namespace as the Service" give safety?
+3. Why does the value `ingress.host` differ between `values-dev.yaml` and `values-prod.yaml`, while we wrote `service.port` in neither? What must be true for a value to go "in the environment file" and not "in the default"?
+4. If you delete the line `checksum/config` from `deployment.yaml` and change the model with `helm upgrade --set config.modelUri=models:/churn/1`, what happens? What does `helm history` say and what do the users see? (Hint: think about Session 11, the ConfigMap section.)
+5. `helm rollback` creates a new revision. Why does it do this instead of "turning the counter back"? What benefit does this have for tracking?
+6. If you go back once with `kubectl rollout undo` on a Helm release and then run `helm rollback`, why might the pods not change? (Hint: Helm compares the new template with the *current* template.)
+7. What is the difference between `helm template` and `helm install --dry-run=server`? When do you use each?
+8. Why did we pin the model to a numbered version in prod? What does it cost (who must change that number, and when)?

@@ -1,63 +1,61 @@
-<div dir="rtl">
+# Session 14 Code Walkthrough
 
-# توضیح کد جلسه‌ی ۱۴
+In this session the model and API code does not change. The new files fall into three groups: the scoring script, the documents (Runbook, README, Demo) and two Makefile targets.
 
-در این جلسه کد مدل و API تغییر نمی‌کند. فایل‌های تازه سه دسته‌اند: اسکریپت امتیازدهی، سندها (Runbook، README، Demo) و دو هدف Makefile.
+Files of this session:
 
-فایل‌های این جلسه:
+- `scripts/readiness_check.sh`: the scoring script (Step 4).
+- `PRODUCTION-READINESS.md`: the list of 34 items with points and the manual check command (read only).
+- `RUNBOOK.md`, `README.project.md` (becomes the project's `README.md`) and `DEMO.md`: the document templates (Step 5).
+- `STORYTELLING.md`: the Demo and résumé guide (read only).
+- `Makefile`: the targets `demo-check` and `readiness` are added to the end of the Session 13 Makefile.
+- `preflight.sh`: the readiness check before class (it is not teaching code).
 
-- `scripts/readiness_check.sh`: اسکریپت امتیازدهی (گام ۴).
-- `PRODUCTION-READINESS.md`: فهرست ۳۴ آیتم با امتیاز و دستور بررسی دستی (فقط خواندنی).
-- `RUNBOOK.md`، `README.project.md` (می‌شود `README.md` پروژه) و `DEMO.md`: قالب سندها (گام ۵).
-- `STORYTELLING.md`: راهنمای Demo و رزومه (فقط خواندنی).
-- `Makefile`: هدف‌های `demo-check` و `readiness` به آخر Makefile جلسه‌ی ۱۳ اضافه شده‌اند.
-- `preflight.sh`: بررسی آمادگی پیش از کلاس (کد آموزشی نیست).
-
-کامنت‌های داخل فایل‌ها عمداً انگلیسی‌اند؛ شرح فارسی در همین فایل است.
+The comments inside the files are short; this file explains everything in more detail.
 
 ---
 
 ## `scripts/readiness_check.sh`
 
-یک اسکریپت bash که پروژه را با چک‌لیست می‌سنجد. فقط می‌خواند و چیزی را عوض نمی‌کند. ساختارش سه بخش است:
+A bash script that measures the project with a checklist. It only reads and changes nothing. It has three parts:
 
-۱. **تنظیمات** در ابتدا: آدرس سرویس‌ها از متغیرهای محیطی می‌آید و پیش‌فرض‌ها مقدار کلاس‌اند (مثلاً `SERVICE_URL`، `KCTX`، `TAG`). به همین دلیل روی لپ‌تاپ هر دانشجو بدون تغییر کار می‌کند.
+1. **Settings** at the start: the service addresses come from environment variables and the defaults are the class values (for example `SERVICE_URL`, `KCTX`, `TAG`). That is why it works unchanged on every student's laptop.
 
-۲. **تابع‌های بررسی** که نامشان با `c_` شروع می‌شود. هر تابع یک آیتم را می‌سنجد و با کد برگشتی جواب می‌دهد:
+2. **Check functions** whose names start with `c_`. Each function measures one item and answers with its return code:
 
-| کد برگشتی | معنی |
+| Return code | Meaning |
 |---|---|
-| `0` | برقرار است (PASS) |
-| `1` | برقرار نیست (FAIL) |
-| `77` | سنجیده نشد (SKIP): مثلاً رمز Gitea نداده‌اید یا `QUICK=1` زده‌اید |
+| `0` | It holds (PASS) |
+| `1` | It does not hold (FAIL) |
+| `77` | Not measured (SKIP): for example you did not give the Gitea password or you set `QUICK=1` |
 
-یک نمونه ساده:
+A simple example:
 
 ```bash
 c_dockerfile() { [ "$(grep -c '^FROM ' Dockerfile)" -ge 2 ] && grep -q '^USER ' Dockerfile && grep -q '^HEALTHCHECK' Dockerfile; }
 ```
 
-یعنی: Dockerfile حداقل دو `FROM` (دو مرحله) و یک `USER` و یک `HEALTHCHECK` دارد. عملگر `&&` یعنی هر سه باید درست باشند.
+It means: the Dockerfile has at least two `FROM` lines (two stages), one `USER` and one `HEALTHCHECK`. The `&&` operator means all three must be true.
 
-۳. **موتور** و فهرست آیتم‌ها: تابع `item` این‌ها را می‌گیرد: کد آیتم، امتیاز، جلسه‌ها، نام تابع، توضیح و «چطور درست کنم». تابع را اجرا می‌کند، نتیجه را چاپ می‌کند و امتیاز را جمع می‌زند:
+3. **The engine** and the list of items: the function `item` takes these: the item code, the points, the sessions, the function name, the description and "how to fix it". It runs the function, prints the result and adds up the points:
 
 ```bash
 item S3 3 9 c_dockerfile "Dockerfile: 2 stages, non-root USER, HEALTHCHECK" "s09/README.md step 2"
 ```
 
-در پایان امتیاز کل، امتیازهای سنجیده‌نشده، آیتم‌های قرمز و یک «حکم» چاپ می‌شود و خط آخر `SCORE=97/100` است (برای خواندن ماشینی توسط `verify.sh`). کد خروج `0` یعنی امتیاز ۸۰ یا بیشتر.
+At the end it prints the total score, the points that were not measured, the red items and a "verdict", and the last line is `SCORE=97/100` (so `verify.sh` can read it by machine). Exit code `0` means a score of 80 or more.
 
-چند نکته‌ی فنی که بد نیست بدانید:
+A few technical points worth knowing:
 
-| بخش کد | چرا این‌طور است |
+| Part of the code | Why it is this way |
 |---|---|
-| `git grep -F -e "$sec"` در آیتم R2 | رمز S3 را در همه‌ی فایل‌های ردیابی‌شده و در همه‌ی تاریخچه‌ی Git جست‌وجو می‌کند. رمز هرگز چاپ نمی‌شود |
-| `helm template ... \| grep readinessProbe` در D2 | chart را بدون cluster به YAML تبدیل می‌کند و ببیند probe و resources در خروجی هست |
-| `curl -u "$GU:$GP"` در O2 | API اجراهای Actions در Gitea حتی برای مخزن عمومی رمز می‌خواهد (جلسه‌ی ۱۳) |
-| `local` در توابع | متغیر فقط داخل تابع می‌ماند و روی بقیه اثر نمی‌گذارد |
-| `set -uo pipefail` | متغیر تعریف‌نشده خطا می‌شود و خطای وسط pipe گم نمی‌شود. `-e` را عمداً نگذاشته‌ایم: بررسی‌ها باید شکست بخورند و اسکریپت ادامه بدهد |
+| `git grep -F -e "$sec"` in item R2 | It searches for the S3 secret in all tracked files and in the whole Git history. The secret is never printed |
+| `helm template ... \| grep readinessProbe` in D2 | It turns the chart into YAML without a cluster and checks that the probe and resources are in the output |
+| `curl -u "$GU:$GP"` in O2 | The Gitea Actions runs API asks for a password even for a public repository (Session 13) |
+| `local` in functions | The variable stays inside the function and does not affect the rest |
+| `set -uo pipefail` | An undefined variable becomes an error and an error in the middle of a pipe is not lost. We deliberately left out `-e`: the checks must be allowed to fail and the script must go on |
 
-## `Makefile` (دو هدف تازه)
+## `Makefile` (two new targets)
 
 ```make
 demo-check:
@@ -65,10 +63,8 @@ demo-check:
 	@QUICK=1 scripts/readiness_check.sh | tail -8
 ```
 
-`demo-check` سه آدرس را (سرویس، Prometheus، Grafana) با `curl` می‌پرسد و امتیاز سریع را نشان می‌دهد (`QUICK=1` یعنی pytest و Trivy را رد کن؛ حدود ۱۰ ثانیه). علامت `@` اول خط یعنی خود دستور چاپ نشود، فقط خروجی‌اش. هدف `readiness` امتیاز کامل می‌دهد.
+`demo-check` asks three addresses (the service, Prometheus, Grafana) with `curl` and shows a quick score (`QUICK=1` means skip pytest and Trivy; about 10 seconds). The `@` at the start of a line means the command itself is not printed, only its output. The target `readiness` gives the full score.
 
-## سندها
+## The documents
 
-`RUNBOOK.md` فایل «بدون فکر کردن اجرا کن» است: هر بخش (Start، Health check، Stop، Restart، Logs، Rollback) فقط دستورهای واقعی این پروژه را دارد. جای‌نگهدارها (علامت کوچک‌تر، کلمه‌ی FILL، دو نقطه و یک راهنما) جاهایی‌اند که فقط شما می‌دانید (مسئول، SLO، حادثه‌ی خودتان). `README.project.md` صفحه‌ی اول مخزن است؛ `DEMO.md` متن زمان‌دار Demo است. اسکریپت `readiness_check.sh` وجود بخش‌های لازم و نبودن جای‌نگهدار را می‌سنجد.
-
-</div>
+`RUNBOOK.md` is the "run it without thinking" file: each section (Start, Health check, Stop, Restart, Logs, Rollback) has only the real commands of this project. The placeholders (a "less than" sign, the word FILL, a colon and a hint) are the places only you know (the owner, the SLO, your own incident). `README.project.md` is the first page of the repository; `DEMO.md` is the timed text of the Demo. The script `readiness_check.sh` checks that the required sections exist and that no placeholder is left.

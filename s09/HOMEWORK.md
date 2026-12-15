@@ -1,116 +1,112 @@
-<div dir="rtl">
+# Session 9 Homework
 
-# تکلیف جلسه‌ی ۹
-
-مهلت: پیش از شروع جلسه‌ی ۱۰. همه‌ی کارها روی یک شاخه‌ی تازه و با یک Pull Request وارد `main` شوند. بخش ۱ اختیاری است، ولی بخش‌های ۲ و ۳ لازم‌اند.
+Deadline: before Session 10 starts. Do all the work on a new branch and merge it into `main` with one Pull Request. Part 1 is optional, but Parts 2 and 3 are required.
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/homework-9
 ```
 
-<bdi dir="rtl">image `churn-api:0.7.0` باید روی دستگاه شما ساخته شده باشد (`docker images churn-api`) و پایگاه Trivy روی دیسک باشد.</bdi>
+The image `churn-api:0.7.0` must be built on your machine (`docker images churn-api`) and the Trivy database must be on disk.
 
-## ۱. اختیاری: SBOM با Syft
+## 1. Optional: SBOM with Syft
 
-*<bdi dir="rtl">*SBOM** (فهرست مواد نرم‌افزار) فهرست همه‌ی پکیج‌هایی است که داخل یک image هست. ابزار Syft آن را می‌سازد.</bdi>
+An **SBOM** (software bill of materials) is a list of all the packages inside an image. The Syft tool creates it.
 
 ```bash
 syft --version
 ```
 
-یک SBOM از image بسازید (فرمت SPDX JSON) و فایل را کنار پروژه نگه دارید (لازم نیست commit شود، چون حدود 3.5MB است):
+Create an SBOM of the image (SPDX JSON format) and keep the file next to the project (you do not need to commit it, because it is about 3.5MB):
 
 ```bash
 syft -q churn-api:0.7.0 -o spdx-json=sbom.spdx.json
 ```
 
-سپس این‌ها را بررسی کنید و به زبان خودتان بنویسید:
+Then check the following and write your answers in your own words:
 
-- چند پکیج در SBOM هست و از چه نوع‌هایی (پکیج‌های Debian و پکیج‌های Python)؟
-- نسخه‌ی سه پکیج را که خودتان انتخاب می‌کنید از SBOM پیدا کنید (مثلاً `fastapi`، `mlflow`، `pillow`) و با `uv.lock` مقایسه کنید.
-- خود SBOM را با Trivy اسکن کنید (`trivy sbom ...` با گزینه‌های `--skip-db-update --offline-scan`) و نتیجه را با `trivy image` روی خود image مقایسه کنید. تفاوت را ببینید و بنویسید چرا فکر می‌کنید پیش آمد، و برای دروازه‌ی کیفیت کدام را انتخاب می‌کنید.
-- همین کار را با فرمت CycloneDX (`-o cyclonedx-json=...`) هم امتحان کنید و بنویسید فرقی دیدید یا نه.
+- How many packages are in the SBOM, and of what types (Debian packages and Python packages)?
+- Find the versions of three packages of your choice in the SBOM (for example `fastapi`, `mlflow`, `pillow`) and compare them with `uv.lock`.
+- Scan the SBOM itself with Trivy (`trivy sbom ...` with the options `--skip-db-update --offline-scan`) and compare the result with `trivy image` on the image itself. Look at the difference, write why you think it happened, and say which one you would choose for the quality gate.
+- Try the same with the CycloneDX format (`-o cyclonedx-json=...`) and write whether you saw any difference.
 
-اگر Syft نصب نیست، بخش اختیاری را رها کنید و پایین بنویسید که نصب نبود.
+If Syft is not installed, skip the optional part and write below that it was not installed.
 
-## ۲. مستندسازی موارد باقی‌مانده
+## 2. Document the remaining findings
 
-در جلسه، ۶۳ مورد Debian ماند که اصلاح ندارد. شما باید ریسک را **آگاهانه** ثبت کنید، نه نادیده بگیرید.
+In the session, 63 Debian findings remained that have no fix. You must record the risk **deliberately**, not ignore it.
 
-۱. فهرست موارد HIGH و CRITICAL را بدون `--ignore-unfixed` بگیرید (برای مثال در قالب JSON یا جدول) و آن را برای خودتان نگاه کنید.
+1. Get the list of HIGH and CRITICAL findings without `--ignore-unfixed` (for example as JSON or a table) and look at it yourself.
 
-۲. حداقل **سه مورد** انتخاب کنید که به نظر شما مهم‌ترند یا جالب‌اند. برای هر مورد این‌ها را بنویسید:
+2. Choose at least **three findings** that you think are the most important or the most interesting. For each one, write the following:
 
-| ستون | توضیح |
+| Column | Description |
 | --- | --- |
-| شناسه | CVE و نام پکیج و نسخه‌ی نصب‌شده |
-| وضعیت | `affected` یا `will_not_fix` یا چیز دیگر |
-| ریسک در این سرویس | این پکیج در سرویس ما واقعاً استفاده می‌شود؟ ورودی کاربر به آن می‌رسد؟ (در حد یکی دو جمله) |
-| تصمیم | فعلاً می‌پذیریم / base image را عوض می‌کنیم / ... و تا کی بازبینی می‌کنیم |
+| ID | The CVE, the package name and the installed version |
+| Status | `affected`, `will_not_fix` or something else |
+| Risk in this service | Is this package really used in our service? Does user input reach it? (One or two sentences) |
+| Decision | We accept it for now / we change the base image / ... and when we will review it |
 
-۳. دو راه برای ثبت دارید و یکی را انتخاب کنید (یا هر دو):
+3. You have two ways to record this; choose one (or both):
 
-- فایل `SECURITY.md` در ریشه‌ی پروژه با جدول بالا؛
-- فایل `.trivyignore` که در آن هر CVE در یک خط است و **بالای هر خط یک کامنت (دلیل)** دارد.
+- A `SECURITY.md` file in the project root with the table above;
+- A `.trivyignore` file where each CVE is on one line and **each line has a comment above it (the reason)**.
 
-۴. اگر `.trivyignore` را انتخاب کردید، بررسی کنید که `trivy image` (با همان گزینه‌های `make scan`، به‌علاوه‌ی فایل ignore) آن موارد را دیگر نشان نمی‌دهد، و بنویسید چه فرقی بین «نادیده گرفتن با دلیل» و «ندیدن» هست.
+4. If you chose `.trivyignore`, check that `trivy image` (with the same options as `make scan`, plus the ignore file) no longer shows those findings, and write what the difference is between "ignoring with a reason" and "not seeing".
 
-## ۳. یک پاراگراف
+## 3. One paragraph
 
-در یک پاراگراف کوتاه (پنج تا هشت جمله) بنویسید:
+Write one short paragraph (five to eight sentences) that answers these questions:
 
-- در این جلسه سه کار برای امن‌تر شدن image کردیم (چند مرحله‌ای بودن، کاربر غیر root، `.dockerignore`). از این سه کار، هر کدام جلوی چه خطری را می‌گیرد؟
-- چرا اسکن Trivy به‌تنهایی کافی نیست؟ (به یافته‌ی آزمایش با فایل `.env` فکر کنید.)
-- کجا تصمیم می‌گیرید اسکن را «دروازه» کنید که با آسیب‌پذیری قابل‌رفع شکست بخورد، و کجا نه؟
+- In this session we did three things to make the image safer (multi-stage, non-root user, `.dockerignore`). What danger does each of these three stop?
+- Why is a Trivy scan alone not enough? (Think about the finding from the experiment with the `.env` file.)
+- Where would you make the scan a "gate" that fails on a fixable vulnerability, and where would you not?
 
-متن باید از خودتان باشد.
+The text must be your own.
 
-## ۴. commit و push
+## 4. Commit and push
 
-فایل SBOM نباید وارد Git شود. اگر بخش ۱ را انجام دادید، اول آن را به `.gitignore` اضافه کنید:
+The SBOM file must not go into Git. If you did Part 1, first add it to `.gitignore`:
 
 ```bash
 echo 'sbom*.json' >> .gitignore
 ```
 
-بعد فقط فایل‌های خودتان را commit کنید (هر کدام را که ساخته‌اید):
+Then commit only your own files (whichever ones you created):
 
 ```bash
 git add .gitignore SECURITY.md .trivyignore && git commit -m "docs: security notes and homework 9"
 ```
 
-اگر یکی از دو فایل را نساخته‌اید، نامش را از دستور `git add` حذف کنید.
+If you did not create one of the two files, remove its name from the `git add` command.
 
 ```bash
 git push -u origin feature/homework-9
 ```
 
-در Gitea Pull Request بسازید و Merge کنید، بعد:
+Create a Pull Request in Gitea and merge it, then:
 
 ```bash
 git switch main && git pull
 ```
 
-## برای مدرس بفرستید
+## Send to the instructor
 
-1. خروجی این دستور:
+1. The output of this command:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s09
 ```
 
-2. خروجی `make scan` روی image نهایی
-3. فایل `SECURITY.md` یا `.trivyignore` (با دلیل برای هر مورد)
-4. پاراگراف بخش ۳
-5. اگر بخش ۱ را انجام دادید: تعداد پکیج‌های SBOM، نسخه‌ی سه پکیجی که پیدا کردید، و توضیح مقایسه‌ی `trivy sbom` با `trivy image`
+2. The output of `make scan` on the final image
+3. The `SECURITY.md` or `.trivyignore` file (with a reason for each finding)
+4. The paragraph from Part 3
+5. If you did Part 1: the number of packages in the SBOM, the versions of the three packages you found, and your explanation of the `trivy sbom` versus `trivy image` comparison
 
-## راهنمای نمره‌دهی
+## Grading guide
 
-| بخش | چه چیزی دیده می‌شود |
+| Part | What is checked |
 | --- | --- |
-| ۲ (لازم) | حداقل سه مورد با شناسه، وضعیت، ریسک مشخص در این سرویس و تصمیم؛ هیچ مورد بدون دلیل نیست |
-| ۳ (لازم) | هر سه کار با خطر مشخص‌شان توضیح داده شده؛ متن شخصی و غیرکپی است |
-| ۱ (اختیاری) | SBOM واقعاً ساخته شده و مقایسه با `trivy image` با عدد و استدلال آمده |
-| کلی | `verify.sh s09` سبز؛ PR وارد `main` شده؛ هیچ کلید یا `.env` در commit نیست |
-
-</div>
+| 2 (required) | At least three findings with an ID, a status, a risk specific to this service and a decision; no finding is left without a reason |
+| 3 (required) | All three measures are explained with the danger each one stops; the text is personal and not copied |
+| 1 (optional) | The SBOM was really created, and the comparison with `trivy image` has numbers and reasoning |
+| Overall | `verify.sh s09` is green; the PR is merged into `main`; no key or `.env` is in any commit |

@@ -1,38 +1,34 @@
-<div dir="rtl">
+# Session 14 Homework (optional): a 3-minute Demo video for your résumé
 
-# تکلیف جلسه‌ی ۱۴ (اختیاری): ویدئوی ۳ دقیقه‌ای Demo برای رزومه
+Deadline: one week after the session. This homework is **optional**, but it is the most valuable homework of the course for your résumé: one link that an interviewer can watch for three minutes and see that you really built it.
 
-مهلت: تا یک هفته بعد از جلسه. این تکلیف **اختیاری** است ولی ارزشمندترین تکلیف دوره برای رزومه است: یک لینک که مصاحبه‌گر در سه دقیقه ببیند شما واقعاً ساخته‌اید.
+## What to do
 
-## کاری که باید بکنید
+A video of your terminal and browser screen, **at most 3 minutes**, with your own voice, of the project `~/work/churn-clean` at `v1.0.0`.
 
-یک ویدئوی صفحه‌ی ترمینال و مرورگر، **حداکثر ۳ دقیقه**، با صدای خودتان (فارسی یا انگلیسی)، از پروژه‌ی `~/work/churn-clean` در حالت `v1.0.0`.
+Suggested content (the times are approximate):
 
-محتوای پیشنهادی (زمان‌ها حدودی‌اند):
-
-| بخش | زمان | چه چیزی دیده شود |
+| Part | Time | What should be visible |
 | --- | --- | --- |
-| مسئله و نتیجه | ۲۰ ثانیه | یک جمله + عدد اصلی (`dvc metrics show`) |
-| سرویس زنده | ۶۰ ثانیه | `curl` به `churn.localhost`، داشبورد Grafana زیر ترافیک |
-| خرابی و بازگشت | ۶۰ ثانیه | ارتقای ناموفق، سرویس هنوز ۲۰۰، `helm rollback` |
-| امتیاز و پایان | ۴۰ ثانیه | `scripts/readiness_check.sh` و یک جمله درباره‌ی قدم بعدی |
+| Problem and result | 20 seconds | One sentence + the main number (`dvc metrics show`) |
+| Live service | 60 seconds | `curl` to `churn.localhost`, the Grafana dashboard under traffic |
+| Failure and rollback | 60 seconds | A failed upgrade, the service still returns 200, `helm rollback` |
+| Score and ending | 40 seconds | `scripts/readiness_check.sh` and one sentence about the next step |
 
-متن را از `DEMO.md` خودتان کوتاه کنید و راهنمای `STORYTELLING.md` (بخش‌های ۱ و ۲) را بخوانید.
+Shorten the text from your own `DEMO.md` and read the guide `STORYTELLING.md` (parts 1 and 2).
 
-## نکته‌های فنی
+## Technical tips
 
-- ضبط صفحه: macOS با `Cmd+Shift+5`، Windows با `Win+G`، Linux با OBS. فونت ترمینال بزرگ، پنجره‌ی مرورگر تمیز.
-- پیش از ضبط `make demo-check` بزنید و یک بار کل متن را بدون ضبط تمرین کنید.
-- هیچ رمز، کلید یا نشانی داخلی نباید در ویدئو دیده شود (`cat .env` ممنوع).
-- ویدئو را در جایی بگذارید که لینک دارد و آن را به مدرس بفرستید. اگر خواستید در رزومه بگذارید، فقط چیزی بگویید که روی صفحه نشان داده‌اید.
+- Screen recording: macOS with `Cmd+Shift+5`, Windows with `Win+G`, Linux with OBS. Use a big terminal font and a clean browser window.
+- Run `make demo-check` before recording and rehearse the whole text once without recording.
+- No password, key or internal address may be visible in the video (`cat .env` is forbidden).
+- Put the video somewhere that gives you a link and send the link to the instructor. If you want to put it on your résumé, claim only what you showed on the screen.
 
-## چه چیزی تحویل بدهید
+## What to hand in
 
-۱. لینک ویدئو.
-۲. فایل `DEMO.md` نهایی.
-۳. سه جمله‌ی رزومه (bullet) به انگلیسی که فقط از اعداد و خروجی‌های واقعی خودتان ساخته‌اید (قالب‌ها در `STORYTELLING.md`).
-۴. یک پاراگراف کوتاه: اگر امتیاز آمادگی شما کمتر از ۱۰۰ است، کدام آیتم‌ها را و چرا حل نکردید، و اگر وقت داشتید اول کدام را حل می‌کردید.
+1. The video link.
+2. Your final `DEMO.md` file.
+3. Three résumé sentences (bullets) built only from your own real numbers and outputs (templates are in `STORYTELLING.md`).
+4. A short paragraph: if your readiness score is below 100, which items you did not fix and why, and which one you would fix first if you had time.
 
-> جواب‌ها شخصی‌اند و جواب نمونه‌ای وجود ندارد.
-
-</div>
+> The answers are personal and there is no sample answer.

@@ -1,29 +1,27 @@
-<div dir="rtl">
+# Session 12 Lab — Ingress with Traefik and Packaging with Helm
 
-# آزمایشگاه جلسه‌ی ۱۲ — Ingress با Traefik و بسته‌بندی با Helm
+In Session 11 you put the churn service on Kubernetes, but to see it you used `port-forward`: a temporary tunnel, only for you, that also broke whenever a pod was replaced. In this session you solve two problems.
 
-در جلسه‌ی ۱۱ سرویس churn را روی Kubernetes بردید، ولی برای دیدنش از `port-forward` استفاده کردید: یک تونل موقت، فقط برای خودتان، که با عوض شدن pod هم می‌شکست. در این جلسه دو مشکل را حل می‌کنید.
+First, **real access**: with an **Ingress** and an **Ingress controller** called **Traefik**, the service becomes reachable from your laptop with a name (`churn.localhost`) and a fixed address. Traefik looks at the address (host) of the request and sends it to the right Service (**host-based routing**).
 
-اول، **دسترسی واقعی**: با یک **Ingress** و یک **Ingress controller** به نام **Traefik**، سرویس با یک نام (`churn.localhost`) و یک آدرس ثابت از لپ‌تاپ در دسترس می‌شود. Traefik به آدرس (host) درخواست نگاه می‌کند و آن را به Service درست می‌فرستد (**host-based routing**).
+Second, **repeatability and rollback**: in Session 11 you applied four YAML files by hand, and going back from a bad change (like a ConfigMap change) was hard. With **Helm** you turn those same four files into one **chart** (a configurable package). Then for each environment you only write one values file (`values-dev.yaml` and `values-prod.yaml`), update with one command, and go back to the previous version with one command (`helm rollback`), **this time including the ConfigMap**.
 
-دوم، **تکرار و برگشت**: در جلسه‌ی ۱۱ چهار فایل YAML را با دست `apply` کردید و برگشت از یک تغییر خراب (مثل ConfigMap) سخت بود. با **Helm** همان چهار فایل را یک بار به شکل یک **chart** (یک بسته‌ی قابل تنظیم) درمی‌آورید. بعد برای هر محیط فقط یک فایل مقدار (`values-dev.yaml` و `values-prod.yaml`) می‌نویسید، با یک دستور به‌روزرسانی می‌کنید، و با یک دستور (`helm rollback`) به نسخه‌ی قبل برمی‌گردید، **این بار همراه با ConfigMap**.
+Estimated time: 75 minutes.
 
-زمان تقریبی: ۷۵ دقیقه.
+## Before you start
 
-## پیش از شروع
-
-1. پروژه‌ی جلسه‌ی ۱۱ سالم باشد: `main` شامل tag `v0.9.0` است.
-2. <bdi dir="rtl">cluster به نام `mlops` از جلسه‌ی ۱۱ روشن است و دو pod به نام `churn-api` در namespace با نام `churn` دارد. اگر cluster را پاک کرده‌اید، در گام ۱ دوباره می‌سازید.</bdi>
-3. سرویس‌های جلسه‌های قبل پاک نشده‌اند (`docker compose down -v` نزده باشید) و registry محلی (`localhost:5001`) image `churn-api:0.7.0` را دارد.
-4. **حافظه‌ی Docker حداقل ۸ گیگابایت.** در این جلسه چند pod دیگر اضافه می‌شود (Traefik و نسخه‌ی prod)؛ node ما در اوج حدود ۲٫۲ گیگابایت می‌گیرد.
-5. **پورت‌های ۸۰۸۰ و ۸۴۴۳ لپ‌تاپ آزاد باشند.** این دو پورت در جلسه‌ی ۱۱ به node وصل شده‌اند (فایل `k8s/kind-config.yaml` مخزن دوره). اگر برنامه‌ی دیگری روی ۸۰۸۰ باشد، preflight هشدار می‌دهد.
-6. <bdi dir="rtl">kind، kubectl و **helm** نصب باشند (در بسته‌ی آفلاین دوره هستند). بررسی آمادگی را اجرا کنید:</bdi>
+1. Your Session 11 project is in good shape: `main` has the tag `v0.9.0`.
+2. The cluster named `mlops` from Session 11 is running and has two pods named `churn-api` in the namespace called `churn`. If you deleted the cluster, you will build it again in Step 1.
+3. The services from earlier sessions are still there (you did not run `docker compose down -v`) and the local registry (`localhost:5001`) has the image `churn-api:0.7.0`.
+4. **Docker has at least 8 GB of memory.** In this session a few more pods are added (Traefik and the prod version); our node takes about 2.2 GB at its peak.
+5. **Laptop ports 8080 and 8443 are free.** In Session 11 these two ports were connected to the node (the file `k8s/kind-config.yaml` of the course repo). If another program uses 8080, preflight warns you.
+6. kind, kubectl and **helm** are installed (they are in the course offline bundle). Run the readiness check:
 
 ```bash
 ~/mlops-lab/s12/preflight.sh
 ```
 
-اگر خطایی داد، پیام آن راه‌حل را می‌گوید. بعد مخزن دوره را به‌روز کنید و مسیر این پوشه را نگه دارید:
+If it reports an error, its message tells you the fix. Then update the course repo and keep the path of this folder in a variable:
 
 ```bash
 git -C ~/mlops-lab pull
@@ -33,35 +31,35 @@ git -C ~/mlops-lab pull
 S=~/mlops-lab/s12
 ```
 
-در این جلسه **یک ترمینال** کافی است (دیگر `port-forward` نداریم). اگر ترمینال را بستید، خط `S=...` را دوباره بزنید. دانشجوهای Windows همه‌ی دستورها را داخل WSL Ubuntu اجرا کنند، نه PowerShell. دانشجوهای macOS: Docker Desktop (یا Colima) باید در حال اجرا باشد.
+In this session **one terminal** is enough (we no longer have `port-forward`). If you close the terminal, run the `S=...` line again. Windows users run every command inside WSL Ubuntu, not PowerShell. macOS users: Docker Desktop (or Colima) must be running.
 
-### قاعده‌ی context (مثل جلسه‌ی ۱۱)
+### The context rule (same as Session 11)
 
-<bdi dir="rtl">kubectl و helm هر دو دستور را به «context فعلی» می‌فرستند. اگر `~/.kube/config` شما cluster دیگری هم دارد، یک دستور بدون context ممکن است به آن برسد. پس همیشه context را صریح بدهید: Makefile این کار را می‌کند، و در دستورهای دستی از دو alias استفاده می‌کنیم (در گام ۱ می‌سازید): `k` برای kubectl و `h` برای helm.</bdi>
+Both kubectl and helm send every command to the "current context". If your `~/.kube/config` also has another cluster, a command without a context could reach it. So always give the context explicitly: the Makefile does this, and for manual commands we use two aliases (you create them in Step 1): `k` for kubectl and `h` for helm.
 
-## مفهوم‌ها در یک نگاه
+## Concepts at a glance
 
-| واژه | معنی |
+| Term | Meaning |
 | --- | --- |
-| Ingress | یک شیء Kubernetes که قانون مسیریابی را می‌نویسد: «درخواست برای این host و این path برود به این Service». خودش ترافیک را جابه‌جا نمی‌کند، فقط قانون است |
-| Ingress controller | برنامه‌ای که قانون‌های Ingress را می‌خواند و واقعاً ترافیک را مسیریابی می‌کند. ما **Traefik** را داریم (ingress-nginx بازنشسته شده است) |
-| IngressClass | اسمی که می‌گوید یک Ingress را کدام controller بردارد. ما `traefik` داریم و پیش‌فرض است |
-| host-based routing | انتخاب مقصد از روی نام host در درخواست (`churn.localhost` یا `prod.churn.localhost`). چند سرویس با یک ورودی (یک پورت) |
-| NodePort | روشی که Service را روی یک پورت ثابت node (اینجا ۳۰۰۸۰) باز می‌کند. kind آن را به پورت ۸۰۸۰ لپ‌تاپ وصل کرده است |
-| `*.localhost` | هر نامی که به `.localhost` ختم شود خودکار به لپ‌تاپ خودتان (`127.0.0.1`) می‌رسد؛ نیازی به ویرایش `/etc/hosts` نیست |
-| Gateway API | نسل تازه‌ی Ingress (فقط پیش‌نمایش): GatewayClass، Gateway و HTTPRoute. جدا کردن نقش «تیم پلتفرم» از «تیم برنامه» |
-| Helm | «مدیر بسته» Kubernetes: YAML‌های الگو‌دار (template) را با مقدار‌ها پر می‌کند و نصب را ثبت می‌کند |
-| chart | بسته‌ی Helm: پوشه‌ای با `Chart.yaml`، `values.yaml` و `templates/` |
-| values | مقدار‌های قابل تنظیم chart. `values.yaml` پیش‌فرض است؛ `-f` و `--set` آن را برای هر محیط عوض می‌کنند |
-| template | فایل YAML با جاهای خالی مثل `{{ .Values.replicaCount }}` که Helm پر می‌کند |
-| release | یک نصب مشخص از یک chart در یک namespace (مثلاً release با نام `churn-api`). Helm برای هر release تاریخچه نگه می‌دارد |
-| revision | شماره‌ی هر تغییر در تاریخچه‌ی release. `helm rollback` هم یک revision تازه می‌سازد |
-| `helm lint` و `helm template` | بررسی chart و دیدن YAML نهایی، بدون دست زدن به cluster |
-| `helm upgrade` و `helm rollback` | به‌روزرسانی release با مقدار تازه، و برگشت به یک revision قبلی |
+| Ingress | A Kubernetes object that writes a routing rule: "requests for this host and this path go to this Service". It does not move traffic itself; it is only a rule |
+| Ingress controller | The program that reads the Ingress rules and really routes the traffic. We use **Traefik** (ingress-nginx has been retired) |
+| IngressClass | A name that says which controller should pick up an Ingress. We have `traefik`, and it is the default |
+| host-based routing | Choosing the destination from the host name in the request (`churn.localhost` or `prod.churn.localhost`). Several services behind one entry point (one port) |
+| NodePort | A way to open a Service on a fixed port of the node (here 30080). kind connects it to laptop port 8080 |
+| `*.localhost` | Any name that ends in `.localhost` automatically reaches your own laptop (`127.0.0.1`); you do not need to edit `/etc/hosts` |
+| Gateway API | The new generation of Ingress (preview only): GatewayClass, Gateway and HTTPRoute. It separates the role of the "platform team" from the "app team" |
+| Helm | The Kubernetes "package manager": it fills template YAML files with values and records the installation |
+| chart | A Helm package: a folder with `Chart.yaml`, `values.yaml` and `templates/` |
+| values | The configurable values of a chart. `values.yaml` holds the defaults; `-f` and `--set` change them for each environment |
+| template | A YAML file with blanks like `{{ .Values.replicaCount }}` that Helm fills in |
+| release | One specific installation of a chart in a namespace (for example the release named `churn-api`). Helm keeps a history for each release |
+| revision | The number of each change in the history of a release. `helm rollback` also creates a new revision |
+| `helm lint` and `helm template` | Check a chart and see the final YAML, without touching the cluster |
+| `helm upgrade` and `helm rollback` | Update a release with new values, and go back to an earlier revision |
 
-### <bdi dir="rtl">Gateway API در یک نگاه (فقط مفهوم)</bdi>
+### Gateway API at a glance (concept only)
 
-<bdi dir="rtl">Ingress یک قانون ساده دارد (host و path) و هر controller ویژگی‌های اضافه را با annotation‌های مخصوص خودش می‌گیرد. **Gateway API** این را به سه شیء تقسیم می‌کند: `GatewayClass` (کدام controller)، `Gateway` (پورت‌ها و ورودی‌ها؛ مال تیم پلتفرم) و `HTTPRoute` (قانون host و path؛ مال تیم برنامه). مسیر ما در این استاندارد این شکل می‌شد:</bdi>
+An Ingress has one simple rule (host and path), and each controller gets extra features through its own special annotations. **Gateway API** splits this into three objects: `GatewayClass` (which controller), `Gateway` (ports and entry points; owned by the platform team) and `HTTPRoute` (the host and path rule; owned by the app team). Our route in this standard would look like this:
 
 ```yaml
 apiVersion: gateway.networking.k8s.io/v1
@@ -82,31 +80,31 @@ spec:
           port: 80
 ```
 
-ما این را در آزمایشگاه اجرا نمی‌کنیم (CRD‌های Gateway API جداگانه نصب می‌شوند و دانلود اینترنتی لازم دارند). Traefik در `traefik-values.yaml` ما این قابلیت را عمداً خاموش دارد. مدرس در کلاس فقط نشان می‌دهد.
+We do not run this in the lab (the Gateway API CRDs are installed separately and need an internet download). Traefik in our `traefik-values.yaml` has this feature switched off on purpose. The instructor only demonstrates it in class.
 
-## نتیجه‌ی نهایی
+## End result
 
-- <bdi dir="rtl">Traefik در namespace با نام `traefik` (به‌عنوان یک Helm release) و دسترسی از لپ‌تاپ روی `http://churn.localhost:8080`</bdi>
-- یک Ingress با host-based routing: `churn.localhost` به API می‌رسد و هر host ناشناس `404` می‌گیرد
-- <bdi dir="rtl">chart با نام `chart/churn-api/` در پروژه (Deployment، Service، ConfigMap، Ingress، `values-dev.yaml`، `values-prod.yaml`)</bdi>
-- <bdi dir="rtl">release با نام `churn-api` در namespace `churn` (dev) و release دیگری از همان chart در namespace `churn-prod` (prod)</bdi>
-- دیدن و فهمیدن: `helm lint`، `helm template`، `helm upgrade`، یک upgrade خراب، `helm history`، `helm rollback`، و فرق آن با `kubectl rollout undo`
-- پوشه‌ی `chart/`، فایل `k8s/ingress.yaml` و Makefile تازه در پروژه، با tag نسخه‌ی `v0.10.0`
+- Traefik in the namespace named `traefik` (as a Helm release) and access from your laptop on `http://churn.localhost:8080`
+- An Ingress with host-based routing: `churn.localhost` reaches the API and any unknown host gets `404`
+- A chart named `chart/churn-api/` in the project (Deployment, Service, ConfigMap, Ingress, `values-dev.yaml`, `values-prod.yaml`)
+- A release named `churn-api` in the namespace `churn` (dev) and another release of the same chart in the namespace `churn-prod` (prod)
+- You have seen and understood: `helm lint`, `helm template`, `helm upgrade`, a bad upgrade, `helm history`, `helm rollback`, and how it differs from `kubectl rollout undo`
+- A new `chart/` folder, the file `k8s/ingress.yaml` and a new Makefile in the project, with the version tag `v0.10.0`
 
-## فایل‌های این پوشه
+## Files in this folder
 
-| فایل | مقصد در پروژه | کار |
+| File | Destination in project | Purpose |
 | --- | --- | --- |
-| `k8s/ingress.yaml` | پوشه‌ی `k8s/` در پروژه | Ingress ساده برای `churn.localhost` (گام ۲) |
-| `chart/churn-api/` | پوشه‌ی `chart/` در پروژه | chart کامل: `Chart.yaml`، `values*.yaml`، و `templates/` |
-| `Makefile` | ریشه‌ی پروژه (جای Makefile جلسه‌ی ۱۱) | هدف‌های تازه‌ی `ingress-up`، `ingress-apply`، `helm-lint`، `helm-template`، `helm-deploy`، `helm-status`، `helm-rollback`، `helm-uninstall` |
-| `preflight.sh` | اجرا از همین پوشه | بررسی آمادگی پیش از کلاس |
+| `k8s/ingress.yaml` | the `k8s/` folder in the project | A simple Ingress for `churn.localhost` (Step 2) |
+| `chart/churn-api/` | the `chart/` folder in the project | The complete chart: `Chart.yaml`, `values*.yaml`, and `templates/` |
+| `Makefile` | project root (replaces the Session 11 Makefile) | The new targets `ingress-up`, `ingress-apply`, `helm-lint`, `helm-template`, `helm-deploy`, `helm-status`, `helm-rollback`, `helm-uninstall` |
+| `preflight.sh` | run from this folder | Readiness check before class |
 
-فایل‌هایی از مخزن دوره که فقط استفاده می‌کنید و کپی نمی‌کنید: chart آماده‌ی Traefik (`~/mlops-lab/charts/traefik-41.5.0.tgz`) و مقدارهای آن (`~/mlops-lab/k8s/traefik-values.yaml`). توضیح خط‌به‌خط همه‌ی فایل‌ها به فارسی: [CODE.md](CODE.md) (در VS Code با Ctrl+Shift+V یا در GitHub باز کنید).
+Files from the course repo that you only use and do not copy: the ready-made Traefik chart (`~/mlops-lab/charts/traefik-41.5.0.tgz`) and its values (`~/mlops-lab/k8s/traefik-values.yaml`). Line-by-line explanation of all the files: [CODE.md](CODE.md) (open it in VS Code with Ctrl+Shift+V, or on GitHub).
 
 ---
 
-## گام ۱ — آماده‌سازی و نصب Traefik (۱۰ دقیقه)
+## Step 1 — Preparation and installing Traefik (10 min)
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull
@@ -116,13 +114,13 @@ cd ~/work/churn-mlops && git switch main && git pull
 git describe --tags
 ```
 
-انتظار: `v0.9.0` (اگر تکلیف جلسه‌ی ۱۱ را merge کرده‌اید چیزی مثل `v0.9.0-2-g1a2b3c4` می‌بینید؛ مشکلی نیست)
+Expected: `v0.9.0` (if you merged the Session 11 homework, you see something like `v0.9.0-2-g1a2b3c4`; that is fine)
 
 ```bash
 git switch -c feature/ingress-helm
 ```
 
-سرویس‌های جلسه‌های قبل (MLflow و شبکه‌ی `mlops-lab`) را روشن کنید:
+Start the services from earlier sessions (MLflow and the `mlops-lab` network):
 
 ```bash
 cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow
@@ -132,19 +130,19 @@ cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow
 curl -s http://localhost:5050/health
 ```
 
-انتظار: `OK`
+Expected: `OK`
 
 ```bash
 cd ~/work/churn-mlops
 ```
 
-<bdi dir="rtl">Makefile جلسه‌ی ۱۱ را با Makefile این جلسه عوض کنید (هدف‌های قبلی همه در آن هستند):</bdi>
+Replace the Session 11 Makefile with the Makefile of this session (it contains all the old targets):
 
 ```bash
 cp $S/Makefile .
 ```
 
-دو alias را بسازید (فقط در همین ترمینال زنده‌اند؛ برای ترمینال تازه دوباره بزنید):
+Create the two aliases (they live only in this terminal; run them again for a new terminal):
 
 ```bash
 alias k='kubectl --context kind-mlops'
@@ -154,21 +152,21 @@ alias k='kubectl --context kind-mlops'
 alias h='helm --kube-context kind-mlops'
 ```
 
-<bdi dir="rtl">cluster را بررسی کنید:</bdi>
+Check the cluster:
 
 ```bash
 k get nodes
 ```
 
-انتظار: یک node به نام `mlops-control-plane` با وضعیت `Ready`. اگر خطای اتصال گرفتید یا cluster پاک شده است، آن را با `make k8s-up` بسازید (حدود ۱ دقیقه)، سپس `make push` و `make k8s-deploy` را بزنید تا به وضعیت پایان جلسه‌ی ۱۱ برسید.
+Expected: one node named `mlops-control-plane` with the status `Ready`. If you get a connection error or the cluster was deleted, build it with `make k8s-up` (about 1 minute), then run `make push` and `make k8s-deploy` to reach the end state of Session 11.
 
-حالا مطمئن شوید node دو پورت Traefik را به لپ‌تاپ وصل کرده است:
+Now make sure the node has connected the two Traefik ports to your laptop:
 
 ```bash
 docker port mlops-control-plane
 ```
 
-انتظار: خط‌هایی شبیه این (پورت اول، `6443`، هر عددی می‌تواند باشد):
+Expected: lines like these (the first port, `6443`, can be any number):
 
 ```
 6443/tcp -> 127.0.0.1:65358
@@ -176,27 +174,27 @@ docker port mlops-control-plane
 30443/tcp -> 127.0.0.1:8443
 ```
 
-دو خط `30080` و `30443` مهم‌اند: «پورت ۳۰۰۸۰ داخل node همان ۸۰۸۰ لپ‌تاپ است». اگر نبودند، جدول عیب‌یابی را ببینید.
+The two lines `30080` and `30443` matter: "port 30080 inside the node is laptop port 8080". If they are missing, see the troubleshooting table.
 
-<bdi dir="rtl">pod‌های جلسه‌ی ۱۱ باید هنوز زنده باشند:</bdi>
+The Session 11 pods should still be alive:
 
 ```bash
 k -n churn get pods
 ```
 
-انتظار: دو pod به نام `churn-api-...` با `1/1 Running`. (اگر pod‌ها نیستند: `make k8s-deploy`.)
+Expected: two pods named `churn-api-...` with `1/1 Running`. (If the pods are missing: `make k8s-deploy`.)
 
-ابزار helm را ببینید:
+Look at the helm tool:
 
 ```bash
 helm version --short
 ```
 
-انتظار: چیزی مثل `v4.2.4+g...` (نسخه‌ی دقیق روی سیستم شما ممکن است کمی فرق کند؛ مشکلی نیست).
+Expected: something like `v4.2.4+g...` (the exact version on your system may differ a little; that is fine).
 
-### نصب Traefik
+### Installing Traefik
 
-<bdi dir="rtl">Traefik را با Helm نصب می‌کنیم؛ chart آماده‌ی آن در مخزن دوره است (آفلاین کار می‌کند) و مقدارهای ما در `traefik-values.yaml` است: دو پورت ثابت ۳۰۰۸۰ و ۳۰۴۴۳، یک کپی، و Traefik به‌عنوان IngressClass پیش‌فرض. یک بار بخوانیدش:</bdi>
+We install Traefik with Helm; its ready-made chart is in the course repo (it works offline) and our values are in `traefik-values.yaml`: two fixed ports 30080 and 30443, one replica, and Traefik as the default IngressClass. Read it once:
 
 ```bash
 cat ~/mlops-lab/k8s/traefik-values.yaml
@@ -206,7 +204,7 @@ cat ~/mlops-lab/k8s/traefik-values.yaml
 make ingress-up
 ```
 
-انتظار: حدود **۲۰ تا ۳۰ ثانیه** (بار اول image حدود ۵۰ مگابایتی Traefik دانلود می‌شود؛ اگر با بسته‌ی آفلاین cluster ساخته‌اید، از قبل آماده است). خروجی:
+Expected: about **20 to 30 seconds** (the first time, the Traefik image of about 50 MB is downloaded; if you built the cluster with the offline bundle, it is already there). Output:
 
 ```
 Release "traefik" does not exist. Installing it now.
@@ -221,15 +219,15 @@ NOTES:
 traefik with docker.io/traefik:v3.7.13 has been deployed successfully on traefik namespace!
 ```
 
-(تاریخ و ساعت شما فرق دارد.) همین یک دستور اولین آشنایی شما با Helm است: `helm upgrade --install` یعنی «اگر نیست نصب کن، اگر هست به‌روز کن» و `--wait` یعنی «تا pod‌ها آماده نشدند برنگرد».
+(Your date and time are different.) This one command is your first meeting with Helm: `helm upgrade --install` means "install if it is not there, update if it is", and `--wait` means "do not return until the pods are ready".
 
-ببینید چه نصب شد:
+See what was installed:
 
 ```bash
 k -n traefik get pods,svc
 ```
 
-انتظار:
+Expected:
 
 ```
 NAME                          READY   STATUS    RESTARTS   AGE
@@ -239,27 +237,27 @@ NAME              TYPE       CLUSTER-IP     EXTERNAL-IP   PORT(S)               
 service/traefik   NodePort   10.96.105.41   <none>        80:30080/TCP,443:30443/TCP   40s
 ```
 
-توجه کنید: `TYPE` برابر `NodePort` است و `80:30080` یعنی «پورت ۸۰ سرویس روی ۳۰۰۸۰ node باز است»؛ همان پورتی که kind به ۸۰۸۰ لپ‌تاپ وصل کرده.
+Notice: `TYPE` is `NodePort`, and `80:30080` means "port 80 of the service is open on port 30080 of the node"; the same port that kind connected to laptop port 8080.
 
 ```bash
 k get ingressclass
 ```
 
-انتظار: یک ردیف `traefik (default)` با `CONTROLLER` برابر `traefik.io/ingress-controller`.
+Expected: one row `traefik (default)` with `CONTROLLER` equal to `traefik.io/ingress-controller`.
 
 ```bash
 h list -A
 ```
 
-انتظار: یک release به نام `traefik` در namespace با نام `traefik`، `STATUS` برابر `deployed`، `CHART` برابر `traefik-41.5.0`.
+Expected: one release named `traefik` in the namespace named `traefik`, with `STATUS` equal to `deployed` and `CHART` equal to `traefik-41.5.0`.
 
-حالا از لپ‌تاپ به Traefik درخواست بزنید. هنوز هیچ Ingress نداریم:
+Now send a request to Traefik from your laptop. We still have no Ingress:
 
 ```bash
 curl -i http://localhost:8080/
 ```
 
-انتظار:
+Expected:
 
 ```
 HTTP/1.1 404 Not Found
@@ -271,11 +269,11 @@ Content-Length: 19
 404 page not found
 ```
 
-این `404` **خبر خوب** است: درخواست از لپ‌تاپ، از پورت ۸۰۸۰، از node، به Traefik رسید و Traefik گفت «برای این آدرس قانونی ندارم». مسیر شبکه کامل کار می‌کند؛ فقط قانون (Ingress) لازم داریم.
+This `404` is **good news**: the request went from your laptop, through port 8080, through the node, to Traefik, and Traefik said "I have no rule for this address". The network path works completely; we only need a rule (an Ingress).
 
-## گام ۲ — Ingress و host-based routing (۱۵ دقیقه)
+## Step 2 — Ingress and host-based routing (15 min)
 
-فایل Ingress را به پروژه کپی کنید:
+Copy the Ingress file into the project:
 
 ```bash
 cp $S/k8s/ingress.yaml k8s/
@@ -285,32 +283,32 @@ cp $S/k8s/ingress.yaml k8s/
 cat k8s/ingress.yaml
 ```
 
-این فایل یک قانون می‌نویسد: **اگر host برابر `churn.localhost` بود، همه‌ی مسیرها (`/`) برود به Service با نام `churn-api` روی پورت ۸۰.** `ingressClassName: traefik` می‌گوید کدام controller این قانون را بردارد. توضیح خط‌به‌خط در [CODE.md](CODE.md) است. اعمالش کنید:
+This file writes one rule: **if the host is `churn.localhost`, all paths (`/`) go to the Service named `churn-api` on port 80.** `ingressClassName: traefik` says which controller should pick up this rule. The line-by-line explanation is in [CODE.md](CODE.md). Apply it:
 
 ```bash
 make ingress-apply
 ```
 
-انتظار: `ingress.networking.k8s.io/churn-api created`
+Expected: `ingress.networking.k8s.io/churn-api created`
 
 ```bash
 k -n churn get ingress
 ```
 
-انتظار:
+Expected:
 
 ```
 NAME        CLASS     HOSTS             ADDRESS   PORTS   AGE
 churn-api   traefik   churn.localhost             80      5s
 ```
 
-(ستون `ADDRESS` در kind **خالی** می‌ماند، چون load balancer ابری نداریم. مشکلی نیست.) حالا API را با نام و بدون `port-forward` صدا بزنید:
+(The `ADDRESS` column stays **empty** in kind, because we have no cloud load balancer. That is fine.) Now call the API by name, without `port-forward`:
 
 ```bash
 curl -i http://churn.localhost:8080/ready
 ```
 
-انتظار:
+Expected:
 
 ```
 HTTP/1.1 200 OK
@@ -322,41 +320,41 @@ Server: uvicorn
 {"status":"ready","model_version":"2"}
 ```
 
-(سرآیند‌های `Date` و گاهی چند خط دیگر فرق می‌کنند.) نام `churn.localhost` بدون هیچ تنظیمی به لپ‌تاپ شما می‌رسد، و Traefik از روی همین نام، درخواست را به Service داد. پیش‌بینی هم بگیرید:
+(The `Date` header and sometimes a few other lines differ.) The name `churn.localhost` reaches your laptop with no setup, and Traefik used this name to give the request to the Service. Also get a prediction:
 
 ```bash
 curl -s -X POST http://churn.localhost:8080/predict -H 'Content-Type: application/json' -d @examples/customer.json
 ```
 
-انتظار: `{"churn_probability":0.9032,"churn":true,"threshold":0.5,"model_version":"2"}` (همان عددی که در جلسه‌ی ۱۱ با port-forward گرفتید).
+Expected: `{"churn_probability":0.9032,"churn":true,"threshold":0.5,"model_version":"2"}` (the same number you got with port-forward in Session 11).
 
-### <bdi dir="rtl">host-based routing یعنی چه؟</bdi>
+### What does host-based routing mean?
 
-حالا با یک نام دیگر امتحان کنید:
+Now try with a different name:
 
 ```bash
 curl -i http://other.localhost:8080/ready
 ```
 
-انتظار: `HTTP/1.1 404 Not Found` و `404 page not found`. هر دو نام به همان لپ‌تاپ و همان پورت ۸۰۸۰ می‌رسند؛ **فقط نام host فرق دارد** و Traefik از روی آن تصمیم می‌گیرد. برای `other.localhost` قانونی ننوشته‌ایم، پس `404`.
+Expected: `HTTP/1.1 404 Not Found` and `404 page not found`. Both names reach the same laptop and the same port 8080; **only the host name is different**, and Traefik decides from it. We wrote no rule for `other.localhost`, so `404`.
 
-مرورگر وقتی آدرس می‌زنید، نام host را در سرآیند `Host` می‌فرستد. می‌توانید همین را با `curl` هم ببینید، حتی بدون وابستگی به نام‌گذاری `.localhost`:
+When you type an address, a browser sends the host name in the `Host` header. You can see this with `curl` too, even without relying on the `.localhost` naming:
 
 ```bash
 curl -s -H 'Host: churn.localhost' http://localhost:8080/ready
 ```
 
-انتظار: همان `{"status":"ready","model_version":"2"}`. پس مسیریابی بر اساس سرآیند `Host` است، نه بر اساس خود آدرس IP. در گام ۴ یک host دوم (`prod.churn.localhost`) به همین ترتیب اضافه می‌شود: **یک ورودی، چند سرویس.**
+Expected: the same `{"status":"ready","model_version":"2"}`. So routing is based on the `Host` header, not on the IP address itself. In Step 4 a second host (`prod.churn.localhost`) is added in the same way: **one entry point, several services.**
 
-اگر مرورگر دارید، `http://churn.localhost:8080/docs` را باز کنید؛ صفحه‌ی Swagger همان API را می‌بینید.
+If you have a browser, open `http://churn.localhost:8080/docs`; you see the Swagger page of the same API.
 
-یک نکته‌ی مهم: قانون Ingress یک شیء در cluster است. اگر آن را پاک کنید (`k -n churn delete ingress churn-api`)، API هنوز کار می‌کند (pod‌ها و Service سر جایشان هستند)، فقط راه ورود از بیرون بسته می‌شود. نیازی به این کار نیست؛ همین الان آن را نزنید، چون در گام بعد خودش پاک می‌شود.
+An important note: an Ingress rule is an object in the cluster. If you delete it (`k -n churn delete ingress churn-api`), the API still works (the pods and the Service are still there); only the way in from outside is closed. You do not need to do this; do not run it now, because in the next step it is deleted automatically.
 
-## گام ۳ — chart: بسته‌بندی با Helm (۲۰ دقیقه)
+## Step 3 — Chart: packaging with Helm (20 min)
 
-تا اینجا هر YAML را با `kubectl apply` اعمال کردید. اگر بخواهید همین سرویس را در یک محیط دوم با تعداد pod دیگر یا مدل دیگر بسازید، باید فایل‌ها را کپی و دستی ویرایش کنید. Helm این را حل می‌کند: **یک بار الگو، چند بار مقدار.**
+So far you applied every YAML with `kubectl apply`. If you wanted to create this same service in a second environment with a different number of pods or a different model, you would have to copy the files and edit them by hand. Helm solves this: **one template, many values.**
 
-<bdi dir="rtl">chart را به پروژه کپی کنید:</bdi>
+Copy the chart into the project:
 
 ```bash
 cp -r $S/chart .
@@ -366,7 +364,7 @@ cp -r $S/chart .
 find chart -type f | sort
 ```
 
-انتظار:
+Expected:
 
 ```
 chart/churn-api/.helmignore
@@ -382,13 +380,13 @@ chart/churn-api/values-prod.yaml
 chart/churn-api/values.yaml
 ```
 
-این ساختار را بشناسید:
+Get to know this structure:
 
-- <bdi dir="rtl">`Chart.yaml`: نام و نسخه‌ی chart.</bdi>
-- <bdi dir="rtl">`values.yaml`: مقدار‌های پیش‌فرض. `values-dev.yaml` و `values-prod.yaml` فقط چیزهای متفاوت را می‌نویسند.</bdi>
-- <bdi dir="rtl">`templates/`: همان YAML‌های جلسه‌ی ۱۱ (Deployment، Service، ConfigMap) به‌اضافه‌ی Ingress، ولی عددها و نام‌ها به `{{ .Values.... }}` تبدیل شده‌اند. فایل `_helpers.tpl` شیء نمی‌سازد، فقط تکه‌های مشترک (مثل نام و label‌ها) را نگه می‌دارد. `NOTES.txt` پیامی است که بعد از نصب چاپ می‌شود.</bdi>
+- `Chart.yaml`: the name and version of the chart.
+- `values.yaml`: the default values. `values-dev.yaml` and `values-prod.yaml` only write the things that are different.
+- `templates/`: the same YAML files as Session 11 (Deployment, Service, ConfigMap) plus the Ingress, but the numbers and names have become `{{ .Values.... }}`. The file `_helpers.tpl` creates no object; it only holds shared pieces (such as the name and labels). `NOTES.txt` is a message printed after the install.
 
-مقدار‌ها را ببینید (قلب chart):
+Look at the values (the heart of the chart):
 
 ```bash
 cat chart/churn-api/values.yaml
@@ -398,17 +396,17 @@ cat chart/churn-api/values.yaml
 cat chart/churn-api/values-dev.yaml chart/churn-api/values-prod.yaml
 ```
 
-<bdi dir="rtl">dev: یک pod، مدل `@champion`. prod: سه pod، **یک نسخه‌ی ثابت** مدل (`models:/churn/2`) تا یک `@champion` تازه، production را ناگهان عوض نکند، و host مخصوص خودش.</bdi>
+dev: one pod, the model `@champion`. prod: three pods, **a fixed version** of the model (`models:/churn/2`) so that a new `@champion` does not suddenly change production, and its own host.
 
-### <bdi dir="rtl">lint و template</bdi>
+### lint and template
 
-اول chart را بررسی کنید:
+First check the chart:
 
 ```bash
 make helm-lint
 ```
 
-انتظار:
+Expected:
 
 ```
 ==> Linting chart/churn-api
@@ -417,27 +415,27 @@ make helm-lint
 1 chart(s) linted, 0 chart(s) failed
 ```
 
-خط `[INFO] ... icon is recommended` عادی است (فقط توصیه است). خطای واقعی با `[ERROR]` شروع می‌شود. حالا ببینید Helm با مقدار‌های dev چه YAML می‌سازد، **بدون اینکه به cluster دست بزند**:
+The line `[INFO] ... icon is recommended` is normal (it is only a suggestion). A real error starts with `[ERROR]`. Now see what YAML Helm builds with the dev values, **without touching the cluster**:
 
 ```bash
 make helm-template | head -50
 ```
 
-انتظار: چهار شیء پشت‌سرهم (`ConfigMap`، `Service`، `Deployment`، `Ingress`) که هر کدام با `# Source: churn-api/templates/...` شروع می‌شوند. این دقیقاً مثل فایل‌های جلسه‌ی ۱۱ است، با نام `churn-api` و label‌های `app.kubernetes.io/...`. تعداد شیء‌ها را بشمارید:
+Expected: four objects one after another (`ConfigMap`, `Service`, `Deployment`, `Ingress`), each starting with `# Source: churn-api/templates/...`. This is exactly like the Session 11 files, with the name `churn-api` and the labels `app.kubernetes.io/...`. Count the objects:
 
 ```bash
 make helm-template | grep -c '^kind:'
 ```
 
-انتظار: `4`
+Expected: `4`
 
-حالا همین را با مقدار‌های prod بسازید و فرق‌ها را ببینید (تعداد replica و مدل و host):
+Now build the same with the prod values and see the differences (number of replicas, model and host):
 
 ```bash
 make helm-template STAGE=prod | grep -E '^  replicas:|MODEL_URI|- host:'
 ```
 
-انتظار:
+Expected:
 
 ```
   MODEL_URI: "models:/churn/2"
@@ -445,31 +443,31 @@ make helm-template STAGE=prod | grep -E '^  replicas:|MODEL_URI|- host:'
     - host: "prod.churn.localhost"
 ```
 
-### پاک کردن شیء‌های جلسه‌ی ۱۱
+### Delete the Session 11 objects
 
-اگر الان `helm install` بزنید خطا می‌گیرید. امتحان کنید (ضرر ندارد):
+If you run `helm install` now, you get an error. Try it (it does no harm):
 
 ```bash
 h install churn-api chart/churn-api -n churn -f chart/churn-api/values-dev.yaml
 ```
 
-انتظار: خطا (یک خط طولانی):
+Expected: an error (one long line):
 
 ```
 Error: INSTALLATION FAILED: unable to continue with install: ConfigMap "churn-api-config" in namespace "churn" exists and cannot be imported into the current release: invalid ownership metadata; label validation error: missing key "app.kubernetes.io/managed-by": must be set to "Helm"; ...
 ```
 
-علت: شیء‌هایی با همین نام را قبلاً **kubectl** ساخته و Helm فقط شیء‌های خودش را مدیریت می‌کند (هر شیء Helm یک label به نام `managed-by: Helm` دارد). پس اول شیء‌های جلسه‌ی ۱۱ را پاک می‌کنیم. این دستور همه‌ی فایل‌های `k8s/` را پاک می‌کند، **از جمله namespace با نام `churn`** و همه‌ی چیزهای داخلش (Deployment، Service، ConfigMap و Ingress):
+The cause: objects with the same names were already created by **kubectl**, and Helm manages only its own objects (each Helm object has a label called `managed-by: Helm`). So first we delete the Session 11 objects. This command deletes all the files of `k8s/`, **including the namespace named `churn`** and everything inside it (Deployment, Service, ConfigMap and Ingress):
 
 ```bash
 k delete -f k8s/
 ```
 
-انتظار: پنج خط `... deleted` (ConfigMap، Deployment، Ingress، Namespace، Service). حدود ۱۰ ثانیه طول می‌کشد. از این لحظه API خاموش است؛ چند دقیقه‌ی دیگر با Helm برمی‌گردد.
+Expected: five `... deleted` lines (ConfigMap, Deployment, Ingress, Namespace, Service). It takes about 10 seconds. From this moment the API is off; in a few minutes it comes back with Helm.
 
-### نصب با Helm
+### Installing with Helm
 
-یک نکته: image نسخه‌ی تازه را در گام ۴ لازم داریم؛ همین الان بسازیم که بعداً معطل نشویم. این همان image جلسه‌ی ۹ است با یک نام (tag) جدید، مثل وقتی که «نسخه‌ی ۰٫۷٫۱ منتشر شده»:
+A note: we need the new image version in Step 4; let us create it right now so we do not wait later. This is the same Session 9 image with a new name (tag), like when "version 0.7.1 has been released":
 
 ```bash
 docker tag churn-api:0.7.0 churn-api:0.7.1
@@ -479,15 +477,15 @@ docker tag churn-api:0.7.0 churn-api:0.7.1
 make push TAG=0.7.1
 ```
 
-انتظار: چند خط `Layer already exists` و آخرش `0.7.1: digest: sha256:... size: 856` (حدود ۲ ثانیه).
+Expected: several `Layer already exists` lines and finally `0.7.1: digest: sha256:... size: 856` (about 2 seconds).
 
-حالا release را نصب کنید. `make helm-deploy` از `values-dev.yaml` استفاده می‌کند، namespace را می‌سازد و صبر می‌کند تا pod آماده شود:
+Now install the release. `make helm-deploy` uses `values-dev.yaml`, creates the namespace, and waits until the pod is ready:
 
 ```bash
 make helm-deploy
 ```
 
-انتظار (حدود ۱۰ ثانیه):
+Expected (about 10 seconds):
 
 ```
 Release "churn-api" does not exist. Installing it now.
@@ -511,13 +509,13 @@ Watch the rollout:
   kubectl --context <your-context> -n churn rollout status deployment/churn-api
 ```
 
-متن `NOTES` از فایل `templates/NOTES.txt` آمده است (بخش `Model`، `Image` و `Replicas` از مقدار‌های شما پر شده‌اند). بررسی کنید:
+The `NOTES` text comes from the file `templates/NOTES.txt` (the `Model`, `Image` and `Replicas` parts are filled in from your values). Check:
 
 ```bash
 make helm-status
 ```
 
-انتظار: سه بخش. اول `helm list` با یک ردیف (`churn-api`، `REVISION` برابر ۱، `deployed`، `CHART` برابر `churn-api-0.1.0`، `APP VERSION` برابر `0.7.0`). دوم `helm history` با یک revision به نام `Install complete`. سوم `kubectl get`:
+Expected: three parts. First `helm list` with one row (`churn-api`, `REVISION` equal to 1, `deployed`, `CHART` equal to `churn-api-0.1.0`, `APP VERSION` equal to `0.7.0`). Second `helm history` with one revision called `Install complete`. Third `kubectl get`:
 
 ```
 NAME                        READY   UP-TO-DATE   AVAILABLE   AGE
@@ -533,33 +531,33 @@ NAME                                  CLASS     HOSTS             ADDRESS   PORT
 ingress.networking.k8s.io/churn-api   traefik   churn.localhost             80      6s
 ```
 
-(نام pod و IP شما فرق دارد.) فقط **یک** pod است، چون `values-dev.yaml` این را خواسته. و:
+(Your pod name and IP are different.) There is only **one** pod, because `values-dev.yaml` asked for that. And:
 
 ```bash
 curl -s http://churn.localhost:8080/ready
 ```
 
-انتظار: `{"status":"ready","model_version":"2"}`. سرویس با Helm برگشت. همین است که «از دید کاربر هیچ چیز عوض نشد، ولی از دید ما هر شیء حالا یک release دارد».
+Expected: `{"status":"ready","model_version":"2"}`. The service is back with Helm. So "from the user's point of view nothing changed, but from our point of view every object now belongs to a release".
 
-نگاهی به مقدار‌هایی که Helm ثبت کرده:
+Look at the values Helm recorded:
 
 ```bash
 h get values churn-api -n churn
 ```
 
-انتظار: `USER-SUPPLIED VALUES:` و محتوای `values-dev.yaml` شما (یعنی `replicaCount: 1`، `config.modelUri`، `ingress.host` و `resources`).
+Expected: `USER-SUPPLIED VALUES:` and the content of your `values-dev.yaml` (that is `replicaCount: 1`, `config.modelUri`, `ingress.host` and `resources`).
 
-## گام ۴ — upgrade، rollback و محیط prod (۲۰ دقیقه)
+## Step 4 — Upgrade, rollback and the prod environment (20 min)
 
-### یک upgrade سالم
+### A good upgrade
 
-سناریو: «نسخه‌ی ۰٫۷٫۱ آماده است و ترافیک زیاد شده». tag و تعداد replica را با `--set` عوض می‌کنیم. `--set` فقط برای این آزمایش است؛ در کار واقعی مقدار‌ها را در فایل می‌نویسید و در Git نگه می‌دارید. حتماً `-f values-dev.yaml` را هم بدهید (چرا، در عیب‌یابی آمده):
+Scenario: "version 0.7.1 is ready and traffic has grown". We change the tag and the number of replicas with `--set`. `--set` is only for this experiment; in real work you write the values in a file and keep it in Git. Be sure to give `-f values-dev.yaml` too (the reason is in the troubleshooting section):
 
 ```bash
 h upgrade churn-api chart/churn-api -n churn -f chart/churn-api/values-dev.yaml --set replicaCount=3 --set image.tag=0.7.1 --wait --timeout 120s
 ```
 
-انتظار (حدود ۲۰ ثانیه، چون pod‌ها یکی‌یکی عوض می‌شوند):
+Expected (about 20 seconds, because the pods are replaced one by one):
 
 ```
 Release "churn-api" has been upgraded. Happy Helming!
@@ -577,23 +575,23 @@ TEST SUITE: None
 k -n churn get pods
 ```
 
-انتظار: سه pod با `1/1 Running`؛ تا چند ثانیه ممکن است pod قدیمی هم با `Terminating` دیده شود.
+Expected: three pods with `1/1 Running`; for a few seconds the old pod may also be visible as `Terminating`.
 
 ```bash
 k -n churn get deployment churn-api -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
 ```
 
-انتظار: `localhost:5001/churn-api:0.7.1`
+Expected: `localhost:5001/churn-api:0.7.1`
 
-### یک upgrade خراب
+### A bad upgrade
 
-حالا کسی اشتباهاً tag را `0.7.9` می‌گذارد که وجود ندارد. با `--timeout 45s` منتظر می‌مانیم:
+Now someone mistakenly sets the tag to `0.7.9`, which does not exist. We wait with `--timeout 45s`:
 
 ```bash
 h upgrade churn-api chart/churn-api -n churn -f chart/churn-api/values-dev.yaml --set replicaCount=3 --set image.tag=0.7.9 --wait --timeout 45s
 ```
 
-انتظار: بعد از ۴۵ ثانیه دستور با خطا تمام می‌شود:
+Expected: after 45 seconds the command ends with an error:
 
 ```
 level=WARN msg="upgrade failed" name=churn-api error="resource Deployment/churn/churn-api not ready. status: InProgress, message: Updated: 1/3\ncontext deadline exceeded"
@@ -601,13 +599,13 @@ Error: UPGRADE FAILED: resource Deployment/churn/churn-api not ready. status: In
 context deadline exceeded
 ```
 
-(خط `level=WARN` فقط در Helm نسخه‌ی ۴ هست.) مثل جلسه‌ی ۱۱ یادتان باشد: خطای «timed out» علت نیست، فقط می‌گوید برو دنبال علت. pod‌ها را ببینید:
+(The `level=WARN` line appears only in Helm version 4.) Remember from Session 11: a "timed out" error is not the cause; it only tells you to go look for the cause. Look at the pods:
 
 ```bash
 k -n churn get pods
 ```
 
-انتظار: سه pod قدیمی `1/1 Running` و یک pod تازه با `0/1` و وضعیت `ErrImagePull` یا `ImagePullBackOff`:
+Expected: three old pods `1/1 Running` and one new pod with `0/1` and the status `ErrImagePull` or `ImagePullBackOff`:
 
 ```
 NAME                         READY   STATUS             RESTARTS   AGE
@@ -617,19 +615,19 @@ churn-api-5d9f655889-vxfks   1/1     Running            0          64s
 churn-api-5ddc8bcd7c-d557n   0/1     ImagePullBackOff   0          45s
 ```
 
-کاربران مشکلی ندیدند (`maxUnavailable: 0`، همان درس جلسه‌ی ۱۱):
+Users saw no problem (`maxUnavailable: 0`, the lesson of Session 11):
 
 ```bash
 curl -s http://churn.localhost:8080/ready
 ```
 
-انتظار: همچنان `{"status":"ready","model_version":"2"}`. تاریخچه‌ی release را ببینید:
+Expected: still `{"status":"ready","model_version":"2"}`. Look at the release history:
 
 ```bash
 h history churn-api -n churn
 ```
 
-انتظار (ستون آخر کوتاه شده):
+Expected (the last column is shortened):
 
 ```
 REVISION  UPDATED                   STATUS      CHART            APP VERSION  DESCRIPTION
@@ -638,23 +636,23 @@ REVISION  UPDATED                   STATUS      CHART            APP VERSION  DE
 3         Thu Oct 29 08:31:53 2026  failed      churn-api-0.1.0  0.7.0        Upgrade "churn-api" failed: resource Deployment/churn/churn-api not ready. ...
 ```
 
-سه نکته: revision ۲ هنوز آخرین نسخه‌ی سالم است؛ revision ۳ با `failed` ثبت شد؛ و ستون `APP VERSION` همچنان `0.7.0` است، چون آن فقط مقدار پیش‌فرض داخل `Chart.yaml` است و به tag واقعی image ربطی ندارد (tag را ما با `--set` عوض کردیم).
+Three points: revision 2 is still the last healthy version; revision 3 was recorded as `failed`; and the `APP VERSION` column is still `0.7.0`, because that is only the default value inside `Chart.yaml` and has nothing to do with the real image tag (we changed the tag with `--set`).
 
 ### rollback
 
-به revision سالم ۲ برگردید:
+Go back to the healthy revision 2:
 
 ```bash
 h rollback churn-api 2 -n churn --wait --timeout 60s
 ```
 
-انتظار: `Rollback was a success! Happy Helming!` (در کمتر از چند ثانیه؛ سه pod سالم هیچ‌وقت نرفته بودند).
+Expected: `Rollback was a success! Happy Helming!` (in a few seconds at most; the three healthy pods had never gone away).
 
 ```bash
 h history churn-api -n churn
 ```
 
-انتظار: یک revision **تازه** با شماره‌ی ۴ و `Rollback to 2`، و revision ۲ حالا `superseded` است:
+Expected: a **new** revision with the number 4 and `Rollback to 2`, and revision 2 is now `superseded`:
 
 ```
 2   ...  superseded  churn-api-0.1.0  0.7.0  Upgrade complete
@@ -662,73 +660,73 @@ h history churn-api -n churn
 4   ...  deployed    churn-api-0.1.0  0.7.0  Rollback to 2
 ```
 
-<bdi dir="rtl">rollback تاریخچه را پاک نمی‌کند؛ یک قدم تازه به جلو می‌گذارد که محتوایش همان revision قدیمی است. pod خراب هم خودش رفت:</bdi>
+A rollback does not erase the history; it takes a new step forward whose content is the same as the old revision. The broken pod went away by itself too:
 
 ```bash
 k -n churn get pods
 ```
 
-انتظار: سه pod با `1/1 Running` (و شاید یکی `Terminating` برای چند ثانیه).
+Expected: three pods with `1/1 Running` (and maybe one `Terminating` for a few seconds).
 
-### <bdi dir="rtl">Helm ConfigMap را هم نسخه می‌کند</bdi>
+### Helm versions the ConfigMap too
 
-در جلسه‌ی ۱۱ دیدید که `kubectl rollout undo` تغییر ConfigMap را برنمی‌گرداند. حالا همان آزمایش با Helm. مدل را به نسخه‌ی ۱ می‌بریم (تغییری که با چشم دیده می‌شود، چون `model_version` عوض می‌شود). توجه کنید `checksum/config` در الگوی Deployment باعث می‌شود با عوض شدن ConfigMap، pod‌ها **خودشان** عوض شوند، بدون `rollout restart`:
+In Session 11 you saw that `kubectl rollout undo` does not revert a ConfigMap change. Now the same experiment with Helm. We move the model to version 1 (a change you can see, because `model_version` changes). Note that `checksum/config` in the Deployment template makes the pods change **by themselves** when the ConfigMap changes, with no `rollout restart`:
 
 ```bash
 h upgrade churn-api chart/churn-api -n churn -f chart/churn-api/values-dev.yaml --set replicaCount=3 --set image.tag=0.7.1 --set config.modelUri=models:/churn/1 --wait --timeout 90s
 ```
 
-انتظار: `REVISION: 5` و `Upgrade complete` (حدود ۲۰ ثانیه).
+Expected: `REVISION: 5` and `Upgrade complete` (about 20 seconds).
 
 ```bash
 curl -s http://churn.localhost:8080/ready
 ```
 
-انتظار: `{"status":"ready","model_version":"1"}`
+Expected: `{"status":"ready","model_version":"1"}`
 
 ```bash
 k -n churn get configmap churn-api-config -o jsonpath='{.data.MODEL_URI}{"\n"}'
 ```
 
-انتظار: `models:/churn/1`
+Expected: `models:/churn/1`
 
-حالا یک دستور Helm برای برگشت به revision ۴:
+Now one Helm command to go back to revision 4:
 
 ```bash
 h rollback churn-api 4 -n churn --wait --timeout 90s
 ```
 
-انتظار: `Rollback was a success! Happy Helming!`
+Expected: `Rollback was a success! Happy Helming!`
 
 ```bash
 k -n churn get configmap churn-api-config -o jsonpath='{.data.MODEL_URI}{"\n"}'
 ```
 
-انتظار: `models:/churn@champion`. **ConfigMap هم برگشت.** چند ثانیه صبر کنید تا pod‌ها عوض شوند، بعد:
+Expected: `models:/churn@champion`. **The ConfigMap went back too.** Wait a few seconds for the pods to change, then:
 
 ```bash
 curl -s http://churn.localhost:8080/ready
 ```
 
-انتظار: `{"status":"ready","model_version":"2"}`. (اگر هنوز `1` دیدید، ۵ تا ۱۰ ثانیه بعد دوباره بزنید.) در جلسه‌ی ۱۱ برای همین برگشت باید فایل را دستی اصلاح و `rollout restart` می‌کردید. با Helm هر چیزی که در release بود (ConfigMap، image، تعداد replica، Ingress) یک‌جا با یک شماره‌ی revision نگه داشته می‌شود.
+Expected: `{"status":"ready","model_version":"2"}`. (If you still see `1`, try again 5 to 10 seconds later.) In Session 11, for this same return you had to fix the file by hand and run `rollout restart`. With Helm, everything that was in the release (ConfigMap, image, number of replicas, Ingress) is kept together under one revision number.
 
-**هشدار مهم:** روی یک release که Helm مدیریت می‌کند، با `kubectl` تغییر ندهید (`set image`، `edit`، `rollout undo`). Helm از این تغییرها خبر ندارد و بعداً یا آن‌ها را از بین می‌برد یا وضعیتی می‌سازد که نه با Git می‌خواند و نه با Helm (مثلاً ConfigMap یک چیز می‌گوید و pod‌ها چیز دیگر). هر تغییر: مقدار را عوض کنید و `helm upgrade` بزنید.
+**Important warning:** do not change a release that Helm manages with `kubectl` (`set image`, `edit`, `rollout undo`). Helm does not know about these changes, and later it either wipes them out or creates a state that matches neither Git nor Helm (for example the ConfigMap says one thing and the pods say another). For every change: change the value and run `helm upgrade`.
 
-### محیط prod: همان chart، مقدار دیگر
+### The prod environment: same chart, different values
 
-یک release دوم از **همان chart** در یک namespace دیگر می‌سازیم، فقط با فایل مقدار prod:
+We create a second release from the **same chart** in another namespace, only with the prod values file:
 
 ```bash
 make helm-deploy STAGE=prod NS=churn-prod
 ```
 
-انتظار (حدود ۱۰ ثانیه): `STATUS: deployed`، `REVISION: 1`، و در `NOTES`: `Model: models:/churn/2`، `Replicas: 3`، و خط `curl http://prod.churn.localhost:8080/ready`.
+Expected (about 10 seconds): `STATUS: deployed`, `REVISION: 1`, and in `NOTES`: `Model: models:/churn/2`, `Replicas: 3`, and the line `curl http://prod.churn.localhost:8080/ready`.
 
 ```bash
 h list -A
 ```
 
-انتظار: سه release، `churn-api` در `churn`، `churn-api` در `churn-prod`، و `traefik`:
+Expected: three releases, `churn-api` in `churn`, `churn-api` in `churn-prod`, and `traefik`:
 
 ```
 NAME      	NAMESPACE 	REVISION	UPDATED                             	STATUS  	CHART          	APP VERSION
@@ -737,7 +735,7 @@ churn-api 	churn-prod	1       	...	deployed	churn-api-0.1.0	0.7.0
 traefik   	traefik  	1       	...	deployed	traefik-41.5.0 	v3.7.13
 ```
 
-(ترتیب ردیف‌ها و شماره‌ی `REVISION` ممکن است فرق کند.) release دوم همان نام را دارد، چون در namespace دیگری است. حالا دو host را مقایسه کنید:
+(The order of the rows and the `REVISION` number may differ.) The second release has the same name because it is in a different namespace. Now compare the two hosts:
 
 ```bash
 curl -s http://prod.churn.localhost:8080/ready
@@ -747,49 +745,49 @@ curl -s http://prod.churn.localhost:8080/ready
 curl -s http://churn.localhost:8080/ready
 ```
 
-انتظار: هر دو `{"status":"ready","model_version":"2"}`، ولی از دو جا: `churn.localhost` از release dev (یک مدل متحرک `@champion`) و `prod.churn.localhost` از release prod (مدل ثابت `models:/churn/2`). تعداد pod‌ها را ببینید:
+Expected: both `{"status":"ready","model_version":"2"}`, but from two different places: `churn.localhost` from the dev release (a moving `@champion` model) and `prod.churn.localhost` from the prod release (the fixed model `models:/churn/2`). See the number of pods:
 
 ```bash
 k -n churn-prod get deploy
 ```
 
-انتظار: `churn-api   3/3   3   3`. این **host-based routing** است که در گام ۲ دیدید، این بار با دو سرویس واقعی پشت یک ورودی.
+Expected: `churn-api   3/3   3   3`. This is the **host-based routing** you saw in Step 2, this time with two real services behind one entry point.
 
-در پایان، release dev را به همان چیزی برگردانید که فایل می‌گوید (بدون `--set`، یک replica):
+At the end, return the dev release to what the file says (no `--set`, one replica):
 
 ```bash
 make helm-deploy
 ```
 
-انتظار: `REVISION` بعدی، `Upgrade complete`. (چون `--set` ندادید، تعداد replica به ۱ برمی‌گردد و Helm یک pod را حذف می‌کند.)
+Expected: the next `REVISION`, `Upgrade complete`. (Because you did not give `--set`, the number of replicas goes back to 1 and Helm removes pods.)
 
-## گام ۵ — commit، tag و بررسی نهایی (۱۰ دقیقه)
+## Step 5 — Commit, tag and final check (10 min)
 
-وضعیت Git:
+Git status:
 
 ```bash
 git status --short
 ```
 
-انتظار: `Makefile` با `M`؛ و `chart/` و فایل `k8s/ingress.yaml` با `??` (فایل‌های جلسه‌ی ۱۱ در `k8s/` دست‌نخورده‌اند).
+Expected: `Makefile` with `M`; and `chart/` and the file `k8s/ingress.yaml` with `??` (the Session 11 files in `k8s/` are untouched).
 
 ```bash
 git add chart k8s Makefile && git commit -m "feat: Ingress (Traefik) and a Helm chart for the API"
 ```
 
-انتظار: چند فایل تغییر کرده است (`chart/` یازده فایل، `k8s/ingress.yaml` و `Makefile`).
+Expected: several files changed (eleven files in `chart/`, `k8s/ingress.yaml` and `Makefile`).
 
 ```bash
 git status --short
 ```
 
-انتظار: خالی.
+Expected: empty.
 
 ```bash
 git push -u origin feature/ingress-helm
 ```
 
-در Gitea (`http://localhost:3000`) برای شاخه‌ی `feature/ingress-helm` یک Pull Request بسازید و در توضیح بنویسید:
+In Gitea (`http://localhost:3000`) create a Pull Request for the branch `feature/ingress-helm` and write this in the description:
 
 ```
 Expose the API with Traefik and package it as a Helm chart.
@@ -800,7 +798,7 @@ Makefile: ingress-up, helm-lint, helm-template, helm-deploy, helm-status, helm-r
 helm and kubectl call uses --kube-context / --context kind-mlops).
 ```
 
-بازبینی و Merge کنید، بعد:
+Review and merge it, then:
 
 ```bash
 git switch main && git pull
@@ -814,75 +812,73 @@ git tag -a v0.10.0 -m "Session 12: Ingress with Traefik and a Helm chart"
 git push origin v0.10.0
 ```
 
-یک نکته: فایل‌های `k8s/` جلسه‌ی ۱۱ در Git می‌مانند (سابقه و مرجع‌اند)، ولی از حالا **منبع حقیقت** برای استقرار chart است. دیگر `make k8s-deploy` نزنید، چون شیء‌های Helm را زیر دست خود kubectl می‌گیرد.
+A note: the Session 11 files in `k8s/` stay in Git (they are history and a reference), but from now on the **source of truth** for deployment is the chart. Do not run `make k8s-deploy` again, because it would grab the Helm objects out from under Helm.
 
 ---
 
-## بررسی پایان کار
+## Final check
 
-<bdi dir="rtl">Traefik، release `churn-api` در `churn` و release در `churn-prod` باید روشن باشند، و MLflow هم. بعد:</bdi>
+Traefik, the release `churn-api` in `churn` and the release in `churn-prod` must be running, and MLflow too. Then:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s12
 ```
 
-انتظار: همه‌ی خط‌ها `[PASS]` باشند (۹ بررسی). اگر خطی `[FAIL]` شد، متن آن می‌گوید چه چیزی کم است؛ جدول عیب‌یابی را ببینید. خروجی را همراه با تکلیف برای مدرس بفرستید.
+Expected: every line is `[PASS]` (9 checks). If a line says `[FAIL]`, its text tells you what is missing; look at the troubleshooting table. Send the output to the instructor together with your homework.
 
-## معیار پایان کار
+## Definition of Done
 
-- [ ] شاخه‌ی `feature/ingress-helm` ساخته شد و با Pull Request وارد `main` شد
-- [ ] `make ingress-up` اجرا شد و `k -n traefik get pods` یک pod `1/1` نشان می‌دهد
-- [ ] `curl http://localhost:8080/` پیش از Ingress `404` داد و می‌دانید چرا این خبر خوب بود
-- [ ] `curl http://churn.localhost:8080/ready` جواب `model_version` را داد و `other.localhost` جواب `404` گرفت
-- [ ] می‌توانید با یک جمله بگویید Ingress و Ingress controller چه فرقی دارند
-- [ ] `helm lint` و `helm template` را اجرا کردید و فرق خروجی dev و prod را دیدید
-- [ ] شیء‌های جلسه‌ی ۱۱ را پاک کردید و می‌دانید چرا `helm install` روی آن‌ها خطا داد
-- [ ] release `churn-api` را در `churn` نصب کردید و با `helm upgrade` تعداد replica و tag را عوض کردید
-- [ ] upgrade خراب (`0.7.9`) را دیدید، علتش را از `ImagePullBackOff` فهمیدید، و با `helm rollback` برگشتید
-- [ ] `helm history` یک revision `failed` و یک `Rollback to` نشان می‌دهد (Helm فقط ۱۰ revision آخر را نگه می‌دارد؛ revision‌های قدیمی خودشان حذف می‌شوند)
-- [ ] دیدید که `helm rollback` ConfigMap را هم برمی‌گرداند و می‌توانید فرقش با `kubectl rollout undo` را توضیح دهید
-- [ ] release prod در `churn-prod` از `prod.churn.localhost` جواب می‌دهد
-- [ ] tag `v0.10.0` روی `main` است و push شده
-- [ ] `~/mlops-lab/scripts/verify.sh s12` همه‌ی بررسی‌ها را `PASS` داد
+- [ ] The branch `feature/ingress-helm` was created and merged into `main` with a Pull Request
+- [ ] `make ingress-up` ran and `k -n traefik get pods` shows one `1/1` pod
+- [ ] `curl http://localhost:8080/` gave `404` before the Ingress and you know why this was good news
+- [ ] `curl http://churn.localhost:8080/ready` returned the `model_version` answer and `other.localhost` got `404`
+- [ ] You can say in one sentence the difference between an Ingress and an Ingress controller
+- [ ] You ran `helm lint` and `helm template` and saw the difference between the dev and prod output
+- [ ] You deleted the Session 11 objects and you know why `helm install` gave an error on them
+- [ ] You installed the release `churn-api` in `churn` and changed the number of replicas and the tag with `helm upgrade`
+- [ ] You saw the bad upgrade (`0.7.9`), understood its cause from `ImagePullBackOff`, and went back with `helm rollback`
+- [ ] `helm history` shows a `failed` revision and a `Rollback to` revision (Helm keeps only the last 10 revisions; older revisions are removed automatically)
+- [ ] You saw that `helm rollback` also reverts the ConfigMap and you can explain how it differs from `kubectl rollout undo`
+- [ ] The prod release in `churn-prod` answers on `prod.churn.localhost`
+- [ ] The tag `v0.10.0` is on `main` and pushed
+- [ ] `~/mlops-lab/scripts/verify.sh s12` passed all checks with `PASS`
 
-## عیب‌یابی
+## Troubleshooting
 
-اصل کلی: برای Kubernetes مثل جلسه‌ی ۱۱ **اول events** (`k -n churn get events --sort-by=.lastTimestamp`)؛ برای Helm: `h status churn-api -n churn`، `h history churn-api -n churn` و `make helm-template` (ببینید Helm چه YAML ساخته).
+General rule: for Kubernetes, as in Session 11, **events first** (`k -n churn get events --sort-by=.lastTimestamp`); for Helm: `h status churn-api -n churn`, `h history churn-api -n churn` and `make helm-template` (see what YAML Helm built).
 
-| نشانه | علت | راه‌حل |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| `curl http://churn.localhost:8080/...` می‌گوید `404 page not found` | Traefik کار می‌کند ولی Ingress برای این host نیست، یا نامش اشتباه است | `k get ingress -A` را ببینید. ستون `HOSTS` باید دقیقاً `churn.localhost` باشد و `CLASS` برابر `traefik`. در گام ۲ `make ingress-apply` را بزنید |
-| `curl: (7) Failed to connect to ... port 8080` یا `Connection refused` | پورت ۳۰۰۸۰ node به ۸۰۸۰ لپ‌تاپ وصل نیست، یا Traefik نصب نیست | `docker port mlops-control-plane` باید خط `30080/tcp -> 127.0.0.1:8080` داشته باشد. اگر ندارد، cluster با تنظیم قدیمی ساخته شده: `kind delete cluster --name mlops`، بعد `make k8s-up`، `make push`، `make k8s-deploy` و دوباره گام ۱. اگر دارد: `k -n traefik get pods` را ببینید |
-| `curl: (6) Could not resolve host: churn.localhost` | سیستم شما نام `.localhost` را خودکار حل نمی‌کند (curl یا DNS قدیمی) | `curl --resolve churn.localhost:8080:127.0.0.1 http://churn.localhost:8080/ready` یا `curl -H 'Host: churn.localhost' http://localhost:8080/ready` |
-| `make ingress-up`: `no such file or directory ... traefik-41.5.0.tgz` | فایل chart از بسته‌ی آفلاین نصب نشده | با اینترنت: `helm repo add traefik https://traefik.github.io/charts`، بعد `helm pull traefik/traefik --version 41.5.0 -d ~/mlops-lab/charts`. بدون اینترنت: از مدرس بپرسید. نکته: در Helm نسخه‌ی ۴ دستور `helm pull traefik --repo ...` کار نمی‌کند، حتماً اول `repo add` |
-| pod Traefik `ImagePullBackOff` | image `traefik:v3.7.13` در cluster نیست و اینترنت هم نیست | با اینترنت خودش دانلود می‌شود (۵۰ مگابایت). آفلاین: image باید با بسته‌ی دوره به cluster داده شود (`scripts/kind-up.sh` در جلسه‌ی ۱۱ این کار را می‌کرد). از مدرس بپرسید |
-| `make ingress-up`: `Error: INSTALLATION FAILED: ... cannot reuse a name that is still in use` | release `traefik` از قبل هست و در حالت خراب مانده | `h list -A` را ببینید (Helm نسخه‌ی ۴ همه‌ی وضعیت‌ها را نشان می‌دهد). `h uninstall traefik -n traefik` و دوباره `make ingress-up` |
-| `EXTERNAL-IP` سرویس Traefik `<pending>` است | فایل `traefik-values.yaml` قدیمی است (در آن `service.type` ناشناخته بود) | `git -C ~/mlops-lab pull` و دوباره `make ingress-up`. حتی با `<pending>` پورت‌های NodePort کار می‌کردند |
-| `helm install` می‌گوید `exists and cannot be imported into the current release: invalid ownership metadata` | شیء‌های جلسه‌ی ۱۱ (ساخته‌ی kubectl) هنوز هستند | `k delete -f k8s/` و بعد دوباره `make helm-deploy` (گام ۳) |
-| `Error: INSTALLATION FAILED: ... cannot reuse a name that is still in use` برای `churn-api` | release با این نام قبلاً هست (مثلاً نصب نیمه‌کاره) | `h list -n churn`. اگر `failed` است: `h uninstall churn-api -n churn` و دوباره `make helm-deploy` |
-| `make helm-lint` خطای `[ERROR] templates/...: nil pointer evaluating interface {}.xyz` | غلط تایپی در نام یک مقدار (`.Values.ingres.host`) یا مقداری که در `values.yaml` نیست | شماره‌ی خط و نام در پیام هست. نام را با `values.yaml` مقایسه کنید. `make helm-template` همان خطا را نشان می‌دهد |
-| `Error: YAML parse error ... did not find expected key` یا `mapping values are not allowed` | تورفتگی خراب در یک template (معمولاً `nindent` با عدد اشتباه) | `h template churn-api chart/churn-api --debug` YAML ناقص را چاپ می‌کند؛ نزدیک خط خطا را ببینید. `toYaml ... \| nindent N` باید N را برابر تورفتگی همان خط بگیرد |
-| بعد از `helm upgrade` تعداد replica یا host به پیش‌فرض برگشت | `-f values-dev.yaml` را ندادید. Helm مقدار‌های upgrade قبلی را **به‌صورت پیش‌فرض نگه نمی‌دارد** | همیشه `-f` را بدهید (یا `make helm-deploy`). برای نگه داشتن مقدارهای قبلی: `--reuse-values`. ببینید چه ثبت شده: `h get values churn-api -n churn` |
-| `helm upgrade --wait` خطای `context deadline exceeded` می‌دهد | pod جدید آماده نمی‌شود (image نیست، probe شکست می‌خورد، MLflow خاموش است) | `k -n churn get pods` و `k -n churn describe pod NAME` (Events). بعد `h rollback churn-api REV -n churn` (REV از `h history`) |
-| بعد از `helm rollback` هنوز مدل قدیمی/اشتباه جواب می‌دهد | روی release با `kubectl rollout undo` یا `set image` دست زده‌اید | روی release Helm با kubectl تغییر ندهید. درست‌کردن: `make helm-deploy` (مقدار درست از فایل) و اگر pod‌ها عوض نشدند `k -n churn rollout restart deployment/churn-api` |
-| `h rollback`: `Error: release has no 2` (یا مشابه) | شماره‌ی revision اشتباه است | `h history churn-api -n churn` و شماره‌ی یک revision `superseded` یا `deployed` را بدهید |
-| `make helm-deploy STAGE=prod NS=churn-prod` می‌گوید `Error: INSTALLATION FAILED: ... namespaces "churn-prod" not found` | از دستور دستی بدون `--create-namespace` استفاده کرده‌اید | با `make helm-deploy` (که `--create-namespace` دارد) بزنید |
-| `Error: ... no such file or directory: chart/churn-api` | در پوشه‌ی پروژه نیستید یا chart کپی نشده | `cd ~/work/churn-mlops` و `cp -r $S/chart .` (و `S=~/mlops-lab/s12`) |
-| `h: command not found` یا `k: command not found` | alias در این ترمینال تعریف نشده | دو `alias` گام ۱ را دوباره بزنید |
-| `helm: command not found` | helm نصب نیست | از بسته‌ی آفلاین دوره نصب کنید (`~/mlops-lab/scripts/install-from-bundle.sh`) یا از مدرس بپرسید؛ بعد `~/mlops-lab/s12/preflight.sh` |
-| `kubectl config current-context` چیزی غیر از `kind-mlops` نشان می‌دهد | context فعلی به cluster دیگری اشاره می‌کند | با `k`، `h` و `make` ادامه دهید و بدون context به cluster دیگر دستور نزنید. `kubectl config get-contexts` |
-| `Cannot connect to the Docker daemon` / `Unable to connect to the server` | Docker یا cluster روشن نیست | Docker را روشن کنید. `docker ps --filter name=mlops-control-plane`؛ اگر `Exited` است: `docker start mlops-control-plane` یا `make k8s-up` |
-| پورت ۸۰۸۰ لپ‌تاپ را برنامه‌ی دیگری گرفته (preflight هشدار داد) | یک سرویس یا container دیگر روی ۸۰۸۰ | آن را موقتاً خاموش کنید (`docker ps --filter publish=8080`). cluster با `kind-config.yaml` ساخته شده و پورت ثابت است |
-| Windows: دستورها خطای عجیب می‌دهند | از PowerShell استفاده می‌کنید | همه‌ی دستورها را داخل WSL Ubuntu بزنید |
-| `verify.sh s12` در یکی از بررسی‌ها `FAIL` می‌دهد | release یا Traefik نیست، یا commit یا tag کم است | متن همان خط را بخوانید؛ `h list -A` و `git describe --tags` را بررسی کنید و گام مربوط را کامل کنید |
-| tag `v0.10.0` روی commit قدیمی است (پیش از merge زده شده) | tag را پیش از `git switch main && git pull` ساخته‌اید | `git tag -d v0.10.0 && git push origin :refs/tags/v0.10.0`، بعد روی `main` به‌روز دوباره tag و push |
+| `curl http://churn.localhost:8080/...` says `404 page not found` | Traefik works but there is no Ingress for this host, or the name is wrong | Look at `k get ingress -A`. The `HOSTS` column must be exactly `churn.localhost` and `CLASS` must be `traefik`. In Step 2 run `make ingress-apply` |
+| `curl: (7) Failed to connect to ... port 8080` or `Connection refused` | Node port 30080 is not connected to laptop port 8080, or Traefik is not installed | `docker port mlops-control-plane` must have the line `30080/tcp -> 127.0.0.1:8080`. If it does not, the cluster was built with the old config: `kind delete cluster --name mlops`, then `make k8s-up`, `make push`, `make k8s-deploy` and Step 1 again. If it does: look at `k -n traefik get pods` |
+| `curl: (6) Could not resolve host: churn.localhost` | Your system does not resolve `.localhost` names automatically (an old curl or DNS) | `curl --resolve churn.localhost:8080:127.0.0.1 http://churn.localhost:8080/ready` or `curl -H 'Host: churn.localhost' http://localhost:8080/ready` |
+| `make ingress-up`: `no such file or directory ... traefik-41.5.0.tgz` | The chart file was not installed from the offline bundle | With internet: `helm repo add traefik https://traefik.github.io/charts`, then `helm pull traefik/traefik --version 41.5.0 -d ~/mlops-lab/charts`. Without internet: ask the instructor. Note: in Helm version 4 the command `helm pull traefik --repo ...` does not work; always run `repo add` first |
+| The Traefik pod is `ImagePullBackOff` | The image `traefik:v3.7.13` is not in the cluster and there is no internet | With internet it downloads by itself (50 MB). Offline: the image must be given to the cluster with the course bundle (`scripts/kind-up.sh` did this in Session 11). Ask the instructor |
+| `make ingress-up`: `Error: INSTALLATION FAILED: ... cannot reuse a name that is still in use` | The release `traefik` already exists and was left in a bad state | Look at `h list -A` (Helm version 4 shows all states). `h uninstall traefik -n traefik` and `make ingress-up` again |
+| The `EXTERNAL-IP` of the Traefik service is `<pending>` | The file `traefik-values.yaml` is old (it had an unknown `service.type`) | `git -C ~/mlops-lab pull` and `make ingress-up` again. Even with `<pending>`, the NodePort ports worked |
+| `helm install` says `exists and cannot be imported into the current release: invalid ownership metadata` | The Session 11 objects (created by kubectl) are still there | `k delete -f k8s/` and then `make helm-deploy` again (Step 3) |
+| `Error: INSTALLATION FAILED: ... cannot reuse a name that is still in use` for `churn-api` | A release with this name already exists (for example a half-finished install) | `h list -n churn`. If it is `failed`: `h uninstall churn-api -n churn` and `make helm-deploy` again |
+| `make helm-lint` gives `[ERROR] templates/...: nil pointer evaluating interface {}.xyz` | A typo in the name of a value (`.Values.ingres.host`) or a value that is not in `values.yaml` | The line number and name are in the message. Compare the name with `values.yaml`. `make helm-template` shows the same error |
+| `Error: YAML parse error ... did not find expected key` or `mapping values are not allowed` | Broken indentation in a template (usually `nindent` with the wrong number) | `h template churn-api chart/churn-api --debug` prints the broken YAML; look near the error line. `toYaml ... \| nindent N` must use for N the indentation of that line |
+| After `helm upgrade` the number of replicas or the host went back to the default | You did not give `-f values-dev.yaml`. Helm does **not keep** the values of the previous upgrade by default | Always give `-f` (or use `make helm-deploy`). To keep the previous values: `--reuse-values`. See what was recorded: `h get values churn-api -n churn` |
+| `helm upgrade --wait` gives `context deadline exceeded` | The new pod does not become ready (the image is missing, the probe fails, MLflow is off) | `k -n churn get pods` and `k -n churn describe pod NAME` (Events). Then `h rollback churn-api REV -n churn` (REV from `h history`) |
+| After `helm rollback` the old/wrong model still answers | You changed the release with `kubectl rollout undo` or `set image` | Do not change a Helm release with kubectl. To fix it: `make helm-deploy` (the right value from the file) and if the pods did not change `k -n churn rollout restart deployment/churn-api` |
+| `h rollback`: `Error: release has no 2` (or similar) | The revision number is wrong | `h history churn-api -n churn` and give the number of a `superseded` or `deployed` revision |
+| `make helm-deploy STAGE=prod NS=churn-prod` says `Error: INSTALLATION FAILED: ... namespaces "churn-prod" not found` | You used a manual command without `--create-namespace` | Use `make helm-deploy` (which has `--create-namespace`) |
+| `Error: ... no such file or directory: chart/churn-api` | You are not in the project folder, or the chart was not copied | `cd ~/work/churn-mlops` and `cp -r $S/chart .` (and `S=~/mlops-lab/s12`) |
+| `h: command not found` or `k: command not found` | The alias is not defined in this terminal | Run the two `alias` lines from Step 1 again |
+| `helm: command not found` | helm is not installed | Install it from the course offline bundle (`~/mlops-lab/scripts/install-from-bundle.sh`) or ask the instructor; then `~/mlops-lab/s12/preflight.sh` |
+| `kubectl config current-context` shows something other than `kind-mlops` | The current context points to another cluster | Continue with `k`, `h` and `make`, and do not run commands on another cluster without a context. `kubectl config get-contexts` |
+| `Cannot connect to the Docker daemon` / `Unable to connect to the server` | Docker or the cluster is not running | Start Docker. `docker ps --filter name=mlops-control-plane`; if it is `Exited`: `docker start mlops-control-plane` or `make k8s-up` |
+| Another program is using laptop port 8080 (preflight warned) | Another service or container on 8080 | Switch it off for now (`docker ps --filter publish=8080`). The cluster was built with `kind-config.yaml` and the port is fixed |
+| Windows: commands give strange errors | You are using PowerShell | Run every command inside WSL Ubuntu |
+| `verify.sh s12` gives `FAIL` on one of the checks | A release or Traefik is missing, or a commit or tag is missing | Read the text of that line; check `h list -A` and `git describe --tags`, and complete the matching step |
+| The tag `v0.10.0` is on an old commit (it was created before the merge) | You created the tag before `git switch main && git pull` | `git tag -d v0.10.0 && git push origin :refs/tags/v0.10.0`, then on the updated `main` tag and push again |
 
-*<bdi dir="rtl">*cluster را نگه دارید.** در جلسه‌ی ۱۳ (مانیتورینگ) روی همین cluster کار می‌کنیم؛ Traefik و release‌ها باید بمانند. فقط وقتی مدرس گفت (آخر دوره) cluster را پاک کنید:</bdi>
+**Keep the cluster.** In Session 13 (monitoring) we work on this same cluster; Traefik and the releases must stay. Delete the cluster only when the instructor says so (at the end of the course):
 
 ```text
 kind delete cluster --name mlops
 ```
 
-سرویس‌های آزمایشگاه (SeaweedFS، MLflow، registry محلی) را هم نگه دارید و `docker compose down -v` نزنید. تکلیف در [HOMEWORK.md](HOMEWORK.md) است.
-
-</div>
+Keep the lab services (SeaweedFS, MLflow, the local registry) too, and do not run `docker compose down -v`. The homework is in [HOMEWORK.md](HOMEWORK.md).

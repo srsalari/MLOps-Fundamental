@@ -1,27 +1,25 @@
-<div dir="rtl">
+# Session 5 Homework
 
-# تکلیف جلسه‌ی ۵
-
-مهلت: پیش از شروع جلسه‌ی ۶. همه‌ی کارها روی یک شاخه‌ی تازه و با یک Pull Request وارد `main` شوند.
+Deadline: before Session 6 starts. All the work goes into `main` on one new branch with one Pull Request.
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/homework-5
 ```
 
-## ۱. یک پارامتر تازه اضافه کنید
+## 1. Add a new parameter
 
-یکی از سه گزینه را انتخاب کنید (یا پارامتر دلخواه خودتان را، با تأیید مدرس):
+Choose one of the three options (or a parameter of your own, with the instructor's approval):
 
-- <bdi dir="rtl">**`train.class_weight`:** مقدار `balanced` یا `null` برای `LogisticRegression`. این پارامتر باید به `build_model` برسد.</bdi>
-- <bdi dir="rtl">**`train.solver`:** الگوریتم بهینه‌سازی `LogisticRegression` (مثلاً `lbfgs` یا `liblinear`).</bdi>
-- **یک پارامتر پیش‌پردازش در بخش `data`:** مثلاً `data.drop_columns` (فهرست ستون‌هایی که از ویژگی‌ها حذف می‌شود) یا گرد کردن `monthly_charges`، در `preprocess.py`.
+- **`train.class_weight`:** the value `balanced` or `null` for `LogisticRegression`. This parameter must reach `build_model`.
+- **`train.solver`:** the optimization algorithm of `LogisticRegression` (for example `lbfgs` or `liblinear`).
+- **A preprocessing parameter in the `data` section:** for example `data.drop_columns` (a list of columns removed from the features) or rounding `monthly_charges`, in `preprocess.py`.
 
-شرط‌ها:
+Requirements:
 
-- پارامتر را در `params.yaml` در **بخش درست** بگذارید. به یاد داشته باشید `build_model(**p["train"])` هر کلید زیر `train:` را به‌عنوان آرگومان می‌فرستد.
-- کد را طوری عوض کنید که مقدار پیش‌فرض رفتار قبلی را حفظ کند؛ یعنی با مقدار پیش‌فرض، متریک‌ها همان `roc_auc 0.7493` و `f1 0.701` بمانند.
-- ببینید `dvc.yaml` برای پارامتر شما به تغییر نیاز دارد یا نه، و دلیلش را در گزارش بنویسید. راهنما: `dvc.yaml` را بخوانید و ببینید هر مرحله دقیقاً کدام کلیدها را در `params` دارد.
-- پس از تغییر `params.yaml` و پیش از `dvc repro`، یک بار `uv run dvc status` بزنید و ببینید کدام مرحله `changed` است.
+- Put the parameter in `params.yaml` in the **right section**. Remember that `build_model(**p["train"])` sends every key under `train:` as an argument.
+- Change the code so that the default value keeps the old behavior; that is, with the default value the metrics stay `roc_auc 0.7493` and `f1 0.701`.
+- Check whether `dvc.yaml` needs a change for your parameter, and write the reason in your report. Hint: read `dvc.yaml` and see exactly which keys each stage has in `params`.
+- After you change `params.yaml` and before `dvc repro`, run `uv run dvc status` once and see which stage is `changed`.
 
 ```bash
 uv run dvc repro
@@ -31,58 +29,56 @@ uv run dvc repro
 uv run pytest -q && uv run ruff check . && uv run ruff format --check .
 ```
 
-## ۲. دست‌کم دو آزمایش اجرا کنید
+## 2. Run at least two experiments
 
-با `dvc exp run -S ...` دست‌کم دو مقدار مختلف از پارامتر جدیدتان را امتحان کنید. بین آزمایش‌ها به حالت commit‌شده برگردید (دستور برگشت در راهنمای آزمایشگاه، گام ۴ است).
+With `dvc exp run -S ...`, try at least two different values of your new parameter. Between experiments, go back to the committed state (the go-back command is in Step 4 of the lab guide).
 
 ```bash
 uv run dvc exp show --no-pager --only-changed --md --drop '^data/|^models/|^src/|Created'
 ```
 
-## ۳. اثر را در README پروژه ثبت کنید
+## 3. Record the effect in the project README
 
-بخشی به نام `Experiments` به `README.md` پروژه اضافه کنید با یک جدول کوتاه، یک ردیف برای هر مقدار (شامل مقدار پایه) و چند جمله:
+Add a section named `Experiments` to the project `README.md` with a short table, one row for each value (including the base value), and a few sentences:
 
-| پارامتر و مقدار | مرحله‌هایی که دوباره اجرا شدند | roc_auc | f1 |
+| Parameter and value | Stages that ran again | roc_auc | f1 |
 | --- | --- | --- | --- |
-| (مقدار پایه) | — |  |  |
+| (base value) | — |  |  |
 |  |  |  |  |
 |  |  |  |  |
 
-زیر جدول در دو یا سه جمله بنویسید: کدام مقدار را نگه داشتید و چرا. به این فکر کنید که کدام متریک به این پارامتر حساس بود و آیا مقایسه‌ی عددها منصفانه است (داده‌ی test عوض نشده باشد).
+Below the table, write two or three sentences: which value you kept and why. Think about which metric was sensitive to this parameter, and whether comparing the numbers is fair (the test data must not have changed).
 
-## ۴. یک مقدار را نگه دارید، commit و push کنید
+## 4. Keep one value, commit and push
 
-بهترین آزمایش را با `dvc exp apply` به پوشه‌ی کار بیاورید.
+Bring the best experiment into the working folder with `dvc exp apply`.
 
 ```bash
-git add . && git commit -m "feat: add <نام پارامتر> to the pipeline"
+git add . && git commit -m "feat: add <parameter-name> to the pipeline"
 ```
 
 ```bash
 uv run dvc push && git push -u origin feature/homework-5
 ```
 
-در Gitea Pull Request بسازید و Merge کنید، بعد:
+Create a Pull Request in Gitea and merge it, then run:
 
 ```bash
 git switch main && git pull && uv run dvc checkout
 ```
 
-## برای مدرس بفرستید
+## Send to the instructor
 
-1. خروجی این دستور:
+1. The output of this command:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s05
 ```
 
-2. خروجی `uv run dvc params diff v0.3.0` و `uv run dvc metrics diff v0.3.0`
-3. جدول بخش `Experiments` و جملات زیر آن
-4. یک جمله: بعد از تغییر پارامترتان کدام مرحله‌ها دوباره اجرا شدند و چرا؟
+2. The output of `uv run dvc params diff v0.3.0` and `uv run dvc metrics diff v0.3.0`
+3. The table of the `Experiments` section and the sentences below it
+4. One sentence: after you changed your parameter, which stages ran again, and why?
 
-## برای جلسه‌ی ۶
+## For Session 6
 
-پروژه را سالم و روی `main` نگه دارید؛ جلسه‌ی بعد از همین پایپ‌لاین ادامه می‌دهد.
-
-</div>
+Keep the project healthy and on `main`; the next session continues from this same pipeline.

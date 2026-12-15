@@ -1,39 +1,37 @@
-<div dir="rtl">
+# Session 1 Lab — The First Churn Model
 
-# آزمایشگاه جلسه‌ی ۱ — اولین مدل Churn
+In this lab you build a tidy ML project, generate synthetic data and train your first model (the baseline).
 
-در این آزمایشگاه یک پروژه‌ی ML مرتب می‌سازید، داده‌ی مصنوعی تولید می‌کنید و اولین مدل (خط پایه) را آموزش می‌دهید.
+Approximate time: 30 to 45 minutes.
 
-زمان تقریبی: ۳۰ تا ۴۵ دقیقه.
+## End result
 
-## نتیجه‌ی نهایی
-
-در پایان باید این خروجی را ببینید:
+At the end you should see this output:
 
 ```
 {'roc_auc': 0.802, 'f1': 0.5969}
 ```
 
-## فایل‌های این پوشه
+## Files in this folder
 
-| فایل | مقصد در پروژه | کار |
+| File | Destination in project | Purpose |
 | --- | --- | --- |
-| `make_dataset.py` | `scripts/` | ساخت داده‌ی مصنوعی مشتری‌ها |
-| `train.py` | `src/churn/` | آموزش و ارزیابی مدل |
-| `params.yaml` | `configs/` | تنظیمات (hyperparameterها) |
-| `Makefile` | ریشه‌ی پروژه | دستورهای کوتاه `make data` و `make train` |
-| `gitignore` | ریشه‌ی پروژه، با نام `.gitignore` | فایل‌هایی که نباید در Git بروند |
+| `make_dataset.py` | `scripts/` | Generates synthetic customer data |
+| `train.py` | `src/churn/` | Trains and evaluates the model |
+| `params.yaml` | `configs/` | Settings (hyperparameters) |
+| `Makefile` | Project root | Short commands `make data` and `make train` |
+| `gitignore` | Project root, named `.gitignore` | Files that must not go into Git |
 
-توضیح خط‌به‌خط کد این جلسه به فارسی: [CODE.md](CODE.md) (در VS Code با Ctrl+Shift+V یا در GitHub باز کنید).
+Line-by-line explanation of this session's code: [CODE.md](CODE.md) (open it in VS Code with Ctrl+Shift+V, or on GitHub).
 
-## پیش‌نیازها
+## Prerequisites
 
-- <bdi dir="rtl">`git`</bdi>
-- <bdi dir="rtl">`make`</bdi>
-- [`uv`](https://docs.astral.sh/uv/) (پایتون ۳٫۱۲ را خودش نصب می‌کند)
-- اینترنت، برای دریافت کتابخانه‌ها در گام ۲
+- `git`
+- `make`
+- [`uv`](https://docs.astral.sh/uv/) (it installs Python 3.12 for you)
+- Internet access, to download libraries in Step 2
 
-بررسی:
+Check:
 
 ```bash
 git --version && make --version | head -1 && uv --version
@@ -41,7 +39,7 @@ git --version && make --version | head -1 && uv --version
 
 ### macOS
 
-<bdi dir="rtl">`git` و `make` با Xcode Command Line Tools می‌آیند:</bdi>
+`git` and `make` come with the Xcode Command Line Tools:
 
 ```bash
 xcode-select --install
@@ -63,37 +61,37 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 ### Windows
 
-از WSL2 استفاده کنید. در PowerShell با دسترسی Administrator:
+Use WSL2. In PowerShell, run as Administrator:
 
 ```powershell
 wsl --install -d Ubuntu
 ```
 
-سیستم را ری‌استارت کنید و برنامه‌ی Ubuntu را از منوی Start باز کنید (یا در PowerShell بنویسید `wsl`).
+Restart your computer and open the Ubuntu app from the Start menu (or type `wsl` in PowerShell).
 
-> **مهم:** از این‌جا به بعد هیچ دستوری را در PowerShell اجرا نکنید. دستورهای بخش Linux و همه‌ی گام‌های بعد فقط داخل پنجره‌ی Ubuntu کار می‌کنند.
+> **Important:** From here on, do not run any command in PowerShell. The Linux commands and all later steps work only inside the Ubuntu window (WSL2).
 >
-> راه تشخیص: اگر ابتدای خط `PS C:\...>` می‌بینید در PowerShell هستید؛ در Ubuntu چیزی شبیه `name@pc:~$` می‌بینید.
+> How to tell: if the line starts with `PS C:\...>`, you are in PowerShell. In Ubuntu you see something like `name@pc:~$`.
 
-برای اطمینان از نصب بودن Ubuntu، در PowerShell:
+To make sure Ubuntu is installed, run this in PowerShell:
 
 ```powershell
 wsl -l -v
 ```
 
-پس از نصب `uv` ترمینال را ببندید و دوباره باز کنید.
+After installing `uv`, close the terminal and open it again.
 
-## گام‌ها
+## Steps
 
-### گام ۰ — دریافت این مخزن
+### Step 0 — Get this repo
 
 ```bash
 git clone https://github.com/srsalari/MLOps-Fundamental.git ~/mlops-lab
 ```
 
-اگر قبلاً clone کرده‌اید، فقط آن را به‌روز کنید: `git -C ~/mlops-lab pull`
+If you already cloned it, just update it: `git -C ~/mlops-lab pull`
 
-مسیر این پوشه را در یک متغیر نگه دارید:
+Keep the path of this folder in a variable:
 
 ```bash
 K=~/mlops-lab/s01
@@ -103,9 +101,9 @@ K=~/mlops-lab/s01
 ls $K
 ```
 
-باید پنج فایل جدول بالا و همین `README.md` را ببینید.
+You should see the five files from the table above and this `README.md`.
 
-### گام ۱ — ساخت پروژه
+### Step 1 — Create the project
 
 ```bash
 mkdir -p ~/work/churn-mlops && cd ~/work/churn-mlops
@@ -119,15 +117,15 @@ git init -b main
 uv init --package --name churn --python 3.12
 ```
 
-### گام ۲ — نصب کتابخانه‌ها
+### Step 2 — Install the libraries
 
 ```bash
 uv add scikit-learn pandas pyyaml
 ```
 
-این دستور محیط `.venv` را می‌سازد و نسخه‌ی دقیق کتابخانه‌ها را در `uv.lock` ثبت می‌کند.
+This command creates the `.venv` environment and records the exact library versions in `uv.lock`.
 
-### گام ۳ — کپی فایل‌های آماده
+### Step 3 — Copy the ready-made files
 
 ```bash
 mkdir -p scripts configs
@@ -138,42 +136,42 @@ cp $K/Makefile .
 cp $K/gitignore .gitignore
 ```
 
-### گام ۴ — ساخت داده
+### Step 4 — Generate the data
 
 ```bash
 make data
 ```
 
-خروجی مورد انتظار:
+Expected output:
 
 ```
 wrote 5000 rows to data/raw/churn.csv (churn rate 36.1%)
 ```
 
-### گام ۵ — آموزش مدل
+### Step 5 — Train the model
 
 ```bash
 make train
 ```
 
-خروجی مورد انتظار:
+Expected output:
 
 ```
 {'roc_auc': 0.802, 'f1': 0.5969}
 ```
 
-- <bdi dir="rtl">**ROC-AUC:** توان مدل در جدا کردن مشتری رفته از مشتری مانده. عدد ۰٫۵ یعنی شانسی و ۱ یعنی بی‌نقص.</bdi>
-- <bdi dir="rtl">**F1:** ترکیب دقت و پوشش پیش‌بینی‌های «می‌رود».</bdi>
+- **ROC-AUC:** how well the model separates customers who left from customers who stayed. 0.5 means random guessing and 1 means perfect.
+- **F1:** a combination of precision and recall for the "will leave" predictions.
 
-### گام ۶ — آزمون تکرارپذیری و commit
+### Step 6 — Reproducibility test and commit
 
-دوباره اجرا کنید؛ عددها باید دقیقاً همان باشند:
+Run it again; the numbers must be exactly the same:
 
 ```bash
 make train
 ```
 
-اگر Git نام و ایمیل شما را نمی‌شناسد، یک بار تنظیم کنید:
+If Git does not know your name and email, set them once:
 
 ```bash
 git config --global user.name "Your Name"
@@ -188,17 +186,17 @@ git add . && git commit -m "feat: project skeleton + baseline training"
 git status --short && git log --oneline
 ```
 
-<bdi dir="rtl">`git status` باید خالی باشد و `git log` یک commit نشان دهد.</bdi>
+`git status` should print nothing and `git log` should show one commit.
 
-## بررسی پایان کار
+## Definition of Done
 
-- [ ] `make data` عدد ۵۰۰۰ ردیف و نرخ ریزش ۳۶٫۱٪ را نشان می‌دهد.
-- [ ] `make train` دو بار پشت سر هم همان `roc_auc` و `f1` را می‌دهد.
-- [ ] فایل‌های `models/model.joblib` و `metrics.json` ساخته شده‌اند.
-- [ ] `git status --short` خالی است.
-- [ ] پوشه‌های `data/` و `models/` در commit نیستند.
+- [ ] `make data` shows 5000 rows and a churn rate of 36.1%.
+- [ ] `make train` gives the same `roc_auc` and `f1` twice in a row.
+- [ ] The files `models/model.joblib` and `metrics.json` exist.
+- [ ] `git status --short` prints nothing.
+- [ ] The `data/` and `models/` folders are not in the commit.
 
-## ساختار پروژه پس از آزمایشگاه
+## Project layout after the lab
 
 ```
 churn-mlops/
@@ -214,25 +212,23 @@ churn-mlops/
 └── README.md
 ```
 
-## عیب‌یابی
+## Troubleshooting
 
-| نشانه | علت | راه‌حل |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| `The token '&&' is not a valid statement separator` | دستور Linux در PowerShell اجرا شده | پنجره‌ی Ubuntu را باز کنید (`wsl`) و دستور را آن‌جا اجرا کنید |
-| `command not found: uv` | ترمینال پس از نصب دوباره باز نشده | ترمینال را ببندید و باز کنید |
-| `command not found: make` | `make` نصب نیست | بخش پیش‌نیازها را ببینید |
-| `Makefile:4: *** missing separator` | خط دستور با فاصله شروع شده، نه با TAB | فایل `Makefile` را دوباره از این پوشه کپی کنید |
-| `ModuleNotFoundError: No module named 'churn'` | `train.py` در جای اشتباه است | باید در `src/churn/train.py` باشد |
-| `FileNotFoundError: data/raw/churn.csv` | داده ساخته نشده | اول `make data` را اجرا کنید |
-| عددها با خروجی مورد انتظار فرق دارند | `params.yaml` یا نسخه‌ی کتابخانه‌ها تغییر کرده | `params.yaml` را دوباره کپی کنید |
-| کندی شدید در Windows | پروژه زیر `/mnt/c` ساخته شده | پروژه را در `~/work` داخل WSL بسازید |
+| `The token '&&' is not a valid statement separator` | A Linux command was run in PowerShell | Open the Ubuntu window (`wsl`) and run the command there |
+| `command not found: uv` | The terminal was not reopened after installing | Close the terminal and open it again |
+| `command not found: make` | `make` is not installed | See the Prerequisites section |
+| `Makefile:4: *** missing separator` | The command line starts with spaces, not a TAB | Copy the `Makefile` from this folder again |
+| `ModuleNotFoundError: No module named 'churn'` | `train.py` is in the wrong place | It must be at `src/churn/train.py` |
+| `FileNotFoundError: data/raw/churn.csv` | The data was not generated | Run `make data` first |
+| Your numbers differ from the expected output | `params.yaml` or the library versions changed | Copy `params.yaml` again |
+| Very slow on Windows | The project was created under `/mnt/c` | Create the project in `~/work` inside WSL |
 
-## تمرین
+## Exercise
 
-در `train.py` آستانه‌ی تصمیم داخل کد نوشته شده است (`proba > 0.5`).
+In `train.py` the decision threshold is written inside the code (`proba > 0.5`).
 
-1. آن را به `configs/params.yaml` ببرید و کد را طوری تغییر دهید که از آن‌جا بخواند.
-2. <bdi dir="rtl">`make train` را اجرا کنید؛ عددها نباید تغییر کنند.</bdi>
-3. آستانه را ۰٫۳ کنید. کدام عدد عوض می‌شود و کدام نه؟ چرا؟
-
-</div>
+1. Move it to `configs/params.yaml` and change the code so that it reads it from there.
+2. Run `make train`; the numbers must not change.
+3. Set the threshold to 0.3. Which number changes and which does not? Why?

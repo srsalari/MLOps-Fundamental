@@ -1,43 +1,41 @@
-<div dir="rtl">
+# Session 11 Code Walkthrough
 
-# توضیح کد جلسه‌ی ۱۱
+In Session 10 we deployed the service on a VM with Ansible. In this session we run the same service on **Kubernetes**. The Python code of the app and the Session 9 image do not change; this session has "desired state description" files that we give to the cluster.
 
-در جلسه‌ی ۱۰ سرویس را روی VM با Ansible مستقر کردیم. در این جلسه همان سرویس را روی **Kubernetes** اجرا می‌کنیم. کد پایتون برنامه و image جلسه‌ی ۹ تغییر نمی‌کنند؛ این جلسه فایل‌های «توصیف وضعیت دلخواه» دارد که به cluster می‌دهیم.
+Files in this session:
 
-فایل‌های این جلسه:
+- File `k8s/namespace.yaml`: a separate "room" called `churn`.
+- File `k8s/configmap.yaml`: the app settings (non-secret).
+- File `k8s/deployment.yaml`: two pods from the image, with probes and resources. This is the most important file of the session.
+- File `k8s/service.yaml`: a fixed address in front of the pods.
+- File `Makefile`: new variables and targets for the cluster.
+- Course repo files that you only run: `scripts/kind-up.sh` and `k8s/kind-config.yaml`.
+- File `preflight.sh`: readiness check before class (it is not teaching code and is not explained here).
 
-- فایل `k8s/namespace.yaml`: یک «اتاق» جدا به نام `churn`.
-- فایل `k8s/configmap.yaml`: تنظیم‌های برنامه (غیرمحرمانه).
-- فایل `k8s/deployment.yaml`: دو pod از image، با probe‌ها و منابع. مهم‌ترین فایل این جلسه است.
-- فایل `k8s/service.yaml`: آدرس ثابت جلوی pod‌ها.
-- فایل `Makefile`: متغیرها و هدف‌های تازه برای cluster.
-- فایل‌های مخزن دوره که فقط اجرا می‌کنید: `scripts/kind-up.sh` و `k8s/kind-config.yaml`.
-- فایل `preflight.sh`: بررسی آمادگی پیش از کلاس (کد آموزشی نیست و اینجا توضیح داده نمی‌شود).
-
-کامنت‌های داخل فایل‌ها عمداً انگلیسی هستند. شرح فارسی همه‌چیز در همین فایل است.
+The comments inside the files are short; this file explains everything in more detail.
 
 ---
 
-## مفهوم پایه: وضعیت دلخواه و حلقه‌ی کنترل
+## Basic concept: desired state and the control loop
 
-یک فایل YAML در Kubernetes نمی‌گوید «این دستورها را اجرا کن». می‌گوید «من **این** را می‌خواهم». مثلاً `replicas: 2` یعنی «دو pod». Kubernetes مدام وضعیت واقعی را با وضعیت دلخواه مقایسه می‌کند و هر جا فرق باشد، تصحیح می‌کند. به این حلقه «کنترلر» می‌گویند. به همین دلیل وقتی pod را حذف کردید، خودش دوباره ساخته شد: وضعیت واقعی (۱ pod) با دلخواه (۲ pod) فرق داشت.
+A YAML file in Kubernetes does not say "run these commands". It says "I want **this**". For example, `replicas: 2` means "two pods". Kubernetes keeps comparing the real state with the desired state and corrects any difference. This loop is called a "controller". This is why, when you deleted a pod, it was created again by itself: the real state (1 pod) differed from the desired state (2 pods).
 
-هر فایل YAML چهار بخش بالایی مشترک دارد:
+Every YAML file has the same four top parts:
 
-| فیلد | معنی |
+| Field | Meaning |
 |---|---|
-| `apiVersion` | نسخه‌ی API این نوع منبع (`v1` برای چیزهای پایه، `apps/v1` برای Deployment) |
-| `kind` | نوع منبع (`Namespace`، `ConfigMap`، `Deployment`، `Service`) |
-| `metadata` | نام و ویژگی‌های شناسایی (نام، namespace، label) |
-| `spec` یا `data` | خود محتوا: چه می‌خواهیم |
+| `apiVersion` | The API version of this resource type (`v1` for basic things, `apps/v1` for Deployment) |
+| `kind` | The resource type (`Namespace`, `ConfigMap`, `Deployment`, `Service`) |
+| `metadata` | The name and identifying properties (name, namespace, labels) |
+| `spec` or `data` | The content itself: what we want |
 
-نوشتار YAML با فاصله (indent) کار می‌کند، با دو فاصله برای هر سطح، و **هرگز با TAB**. خط‌هایی که با `- ` شروع می‌شوند عضو یک فهرست‌اند.
+YAML works with indentation, two spaces per level, and **never with TAB**. Lines that start with `- ` are members of a list.
 
 ---
 
-## فایل `k8s/namespace.yaml`
+## File `k8s/namespace.yaml`
 
-**کار فایل:** یک namespace به نام `churn` می‌سازد. همه‌ی منابع سرویس ما داخل آن می‌روند، تا از منابع دیگر (مثلاً جلسه‌های بعد: ingress، monitoring) جدا باشند و بشود همه را با یک دستور پاک کرد.
+**What the file does:** it creates a namespace called `churn`. All the resources of our service go inside it, so they are separate from other resources (for example later sessions: ingress, monitoring) and can all be deleted with one command.
 
 ```yaml
 apiVersion: v1
@@ -46,16 +44,16 @@ metadata:
   name: churn
 ```
 
-- `apiVersion: v1` و `kind: Namespace`: نوع منبع.
-- `metadata.name: churn`: نام namespace. هیچ `spec` لازم نیست.
+- `apiVersion: v1` and `kind: Namespace`: the resource type.
+- `metadata.name: churn`: the name of the namespace. No `spec` is needed.
 
-نکته: Namespace خودش در هیچ namespace نیست (یک منبع «سراسری» cluster است)، برای همین `namespace:` ندارد.
+Note: a Namespace is not itself inside any namespace (it is a "cluster-wide" resource), so it has no `namespace:` field.
 
 ---
 
-## فایل `k8s/configmap.yaml`
+## File `k8s/configmap.yaml`
 
-**کار فایل:** تنظیم‌های برنامه را از image جدا نگه می‌دارد. image یک بار ساخته می‌شود، ولی در هر محیط تنظیم دیگری می‌خواهد.
+**What the file does:** it keeps the app settings separate from the image. The image is built once, but each environment needs different settings.
 
 ```yaml
 apiVersion: v1
@@ -65,9 +63,9 @@ metadata:
   namespace: churn
 ```
 
-- `kind: ConfigMap`: مجموعه‌ای از جفت‌های کلید و مقدار.
-- `name: churn-api-config`: نامی که Deployment به آن اشاره می‌کند (در `configMapRef`).
-- `namespace: churn`: باید همان namespace Deployment باشد؛ ConfigMap فقط در namespace خودش دیده می‌شود.
+- `kind: ConfigMap`: a set of key and value pairs.
+- `name: churn-api-config`: the name that the Deployment points to (in `configMapRef`).
+- `namespace: churn`: it must be the same namespace as the Deployment; a ConfigMap is visible only in its own namespace.
 
 ```yaml
 data:
@@ -76,29 +74,29 @@ data:
   PREDICT_THRESHOLD: "0.5"
 ```
 
-سه جفت کلید و مقدار:
+Three key and value pairs:
 
-| کلید | معنی |
+| Key | Meaning |
 |---|---|
-| `MLFLOW_TRACKING_URI` | آدرس MLflow داخل شبکه‌ی Docker به نام `mlops-lab`. نام `mlflow` فقط وقتی کار می‌کند که node به آن شبکه وصل شده باشد (کاری که `make k8s-up` می‌کند) |
-| `MODEL_URI` | کدام مدل را سرویس بدهد. `models:/churn@champion` یعنی نسخه‌ای که alias آن `champion` است. برای ثابت کردن نسخه: `models:/churn/1` |
-| `PREDICT_THRESHOLD` | آستانه‌ی تصمیم (احتمال بالاتر از آن یعنی `churn: true`) |
+| `MLFLOW_TRACKING_URI` | The MLflow address inside the Docker network called `mlops-lab`. The name `mlflow` works only if the node is connected to that network (which `make k8s-up` does) |
+| `MODEL_URI` | Which model to serve. `models:/churn@champion` means the version that has the alias `champion`. To pin a version: `models:/churn/1` |
+| `PREDICT_THRESHOLD` | The decision threshold (a probability above it means `churn: true`) |
 
-مقدار `"0.5"` عمداً داخل کوتیشن است. در ConfigMap همه‌ی مقدارها باید **رشته** باشند؛ بدون کوتیشن، YAML آن را عدد می‌خواند و خطا می‌دهد.
+The value `"0.5"` is in quotes on purpose. In a ConfigMap all values must be **strings**; without the quotes, YAML reads it as a number and gives an error.
 
-متغیر چهارمی هم هست که اینجا نیست: `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false` از قبل داخل image جلسه‌ی ۹ تنظیم شده، پس لازم نبود دوباره بنویسیم.
+There is also a fourth variable that is not here: `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false` is already set inside the Session 9 image, so we did not need to write it again.
 
-**چرا Secret نداریم؟** هیچ‌کدام از این سه مقدار محرمانه نیست. و برنامه کلیدی ندارد که بخواهد در Secret بگذارد: سرور MLflow خودش مدل را از S3 می‌گیرد و برای برنامه می‌فرستد (artifacts پروکسی‌شده)، پس pod به SeaweedFS دسترسی مستقیم و کلید نمی‌خواهد.
+**Why do we have no Secret?** None of these three values is secret. And the app has no key that it would put in a Secret: the MLflow server fetches the model from S3 itself and sends it to the app (proxied artifacts), so the pod needs no direct access to SeaweedFS and no key.
 
-یک ویژگی مهم: **تغییر ConfigMap، pod‌های در حال اجرا را عوض نمی‌کند.** متغیرهای محیطی فقط هنگام ساخت pod خوانده می‌شوند. بعد از تغییر ConfigMap باید `rollout restart` بزنید. و `rollout undo` تغییر ConfigMap را برنمی‌گرداند، چون ConfigMap بخشی از تاریخچه‌ی Deployment نیست.
+One important property: **changing a ConfigMap does not change running pods.** Environment variables are read only when the pod is created. After changing a ConfigMap you must run `rollout restart`. And `rollout undo` does not revert a ConfigMap change, because a ConfigMap is not part of the Deployment history.
 
 ---
 
-## فایل `k8s/deployment.yaml`
+## File `k8s/deployment.yaml`
 
-**کار فایل:** می‌گوید «دو کپی از این image اجرا کن، با این آزمون‌های سلامت و این سقف منابع، و هر وقت چیزی تغییر کرد، قدم‌به‌قدم عوض کن».
+**What the file does:** it says "run two copies of this image, with these health checks and this resource ceiling, and whenever something changes, change it step by step".
 
-### سربرگ
+### Header
 
 ```yaml
 apiVersion: apps/v1
@@ -110,11 +108,11 @@ metadata:
     app: churn-api
 ```
 
-- `apiVersion: apps/v1`: Deployment در گروه `apps` است.
-- `name: churn-api`: نام Deployment (در دستورها: `deployment/churn-api`).
-- `labels: app: churn-api`: برچسب روی خود Deployment؛ برای ما فقط راحتی در جست‌وجو است (با `-l app=churn-api` می‌شود فیلتر کرد). برچسب مهم‌تر روی **pod‌ها** است که پایین‌تر می‌آید.
+- `apiVersion: apps/v1`: Deployment belongs to the `apps` group.
+- `name: churn-api`: the name of the Deployment (in commands: `deployment/churn-api`).
+- `labels: app: churn-api`: a label on the Deployment itself; for us it is only convenient for searching (you can filter with `-l app=churn-api`). The more important label is on the **pods**, which comes below.
 
-### replicas و selector
+### replicas and selector
 
 ```yaml
 spec:
@@ -124,8 +122,8 @@ spec:
       app: churn-api
 ```
 
-- `replicas: 2`: همیشه دو pod. این عدد وضعیت دلخواه است. با `k -n churn scale deployment/churn-api --replicas=3` موقتاً عوض می‌شود، ولی منبع حقیقت فایل است.
-- `selector.matchLabels`: Deployment چطور می‌فهمد کدام pod‌ها مال اوست؟ pod‌هایی که برچسب `app: churn-api` دارند. **این باید دقیقاً با برچسب `template.metadata.labels` یکی باشد**، وگرنه Kubernetes فایل را رد می‌کند. (بعد از ساخته شدن Deployment، selector قابل تغییر نیست.)
+- `replicas: 2`: always two pods. This number is the desired state. With `k -n churn scale deployment/churn-api --replicas=3` you can change it temporarily, but the file is the source of truth.
+- `selector.matchLabels`: how does the Deployment know which pods are its own? The pods that have the label `app: churn-api`. **This must be exactly the same as the label in `template.metadata.labels`**, otherwise Kubernetes rejects the file. (After the Deployment is created, the selector cannot be changed.)
 
 ### strategy
 
@@ -137,13 +135,13 @@ spec:
       maxSurge: 1
 ```
 
-- `type: RollingUpdate`: به‌روزرسانی مرحله‌ای (پیش‌فرض). گزینه‌ی دیگر `Recreate` است که همه را می‌کشد و بعد می‌سازد، یعنی خاموشی دارد.
-- `maxUnavailable: 0`: هیچ‌وقت نگذار تعداد pod‌های **آماده** از `replicas` کمتر شود. یعنی قدیمی را فقط وقتی حذف کن که جایگزینش آماده باشد.
-- `maxSurge: 1`: در حین کار یک pod **اضافه** هم مجاز است (یعنی تا ۳ pod).
+- `type: RollingUpdate`: a step-by-step update (the default). The other option is `Recreate`, which kills everything and then creates it again, so it has downtime.
+- `maxUnavailable: 0`: never let the number of **ready** pods fall below `replicas`. That is, remove an old pod only when its replacement is ready.
+- `maxSurge: 1`: during the work, one **extra** pod is allowed (so up to 3 pods).
 
-نتیجه: به‌روزرسانی چنین پیش می‌رود: یک pod تازه ساخته می‌شود (۳ pod)، صبر می‌کنیم آماده شود، یک قدیمی حذف می‌شود (۲ pod)، دوباره تکرار. اگر pod تازه هیچ‌وقت آماده نشد (مثل image ناموجود)، قدیمی‌ها دست‌نخورده می‌مانند و کاربر چیزی نمی‌فهمد. همین چیزی بود که در آزمایش دیدید.
+The result: an update goes like this: one new pod is created (3 pods), we wait until it is ready, one old pod is removed (2 pods), and it repeats. If the new pod never becomes ready (like a missing image), the old ones stay untouched and the user notices nothing. This is exactly what you saw in the lab.
 
-### template: قالب pod
+### template: the pod template
 
 ```yaml
   template:
@@ -153,7 +151,7 @@ spec:
     spec:
 ```
 
-`template` شکل هر pod است. ReplicaSet از روی آن pod می‌سازد. `labels: app: churn-api` همان برچسبی است که `selector` (هم در Deployment و هم در Service) دنبالش می‌گردد. **تغییر هر چیز داخل `template` یک rollout تازه (و ReplicaSet تازه) می‌سازد**؛ تغییر `replicas` نمی‌سازد.
+`template` is the shape of every pod. The ReplicaSet creates pods from it. `labels: app: churn-api` is the same label that the `selector` (in both the Deployment and the Service) looks for. **Changing anything inside `template` creates a new rollout (and a new ReplicaSet)**; changing `replicas` does not.
 
 ### securityContext
 
@@ -163,10 +161,10 @@ spec:
         runAsUser: 10001
 ```
 
-- `runAsNonRoot: true`: اگر container بخواهد با root اجرا شود، Kubernetes آن را شروع نمی‌کند.
-- `runAsUser: 10001`: با کاربر شماره‌ی ۱۰۰۰۱ اجرا شود.
+- `runAsNonRoot: true`: if the container wants to run as root, Kubernetes does not start it.
+- `runAsUser: 10001`: run as the user with number 10001.
 
-چرا هر دو؟ در `Dockerfile` جلسه‌ی ۹ نوشتیم `USER app`، یعنی کاربر با **نام**. Kubernetes برای بررسی `runAsNonRoot` یک **عدد** می‌خواهد و نمی‌تواند نام را به عدد تبدیل کند. بدون `runAsUser` شروع pod با خطا رد می‌شد (Kubernetes نمی‌تواند ثابت کند کاربر `app` غیر root است). عدد ۱۰۰۰۱ همان uid کاربر `app` در image است.
+Why both? In the Session 9 `Dockerfile` we wrote `USER app`, which is a user by **name**. To check `runAsNonRoot`, Kubernetes needs a **number** and cannot turn a name into a number. Without `runAsUser`, the pod start would be rejected with an error (Kubernetes cannot prove that the user `app` is not root). The number 10001 is the uid of the user `app` in the image.
 
 ### container
 
@@ -179,10 +177,10 @@ spec:
               containerPort: 8000
 ```
 
-- `containers:` فهرست container‌های pod؛ ما یکی داریم. خط `- name: api` عضو اول فهرست است.
-- `name: api`: نام container (در دستور `set image ... api=...` همین نام می‌آید).
-- `image: localhost:5001/churn-api:0.7.0`: image از registry محلی. نکته‌ی مهم: tag را **ثابت** و مشخص می‌نویسیم، نه `latest`. با `latest` معلوم نیست دقیقاً کدام نسخه اجرا می‌شود و rollback معنی ندارد. نام `localhost:5001` را node به registry واقعی (`kind-registry`) نگاشت می‌کند (کاری که `kind-up.sh` انجام می‌دهد).
-- `ports`: پورتی که برنامه در آن گوش می‌دهد. `name: http` یک **نام** برای پورت است و `containerPort: 8000` شماره‌اش. Service و probe‌ها با همین نام به آن اشاره می‌کنند، پس اگر روزی پورت برنامه عوض شود، فقط همین یک خط عوض می‌شود. (این فیلد فقط توضیح و نام‌گذاری است؛ پورت را باز نمی‌کند.)
+- `containers:` the list of containers in the pod; we have one. The line `- name: api` is the first member of the list.
+- `name: api`: the container name (the same name appears in the command `set image ... api=...`).
+- `image: localhost:5001/churn-api:0.7.0`: the image from the local registry. An important point: we write a **fixed**, specific tag, not `latest`. With `latest` you cannot tell exactly which version is running, and rollback makes no sense. The node maps the name `localhost:5001` to the real registry (`kind-registry`), which `kind-up.sh` sets up.
+- `ports`: the port the app listens on. `name: http` is a **name** for the port and `containerPort: 8000` is its number. The Service and the probes point to it by this name, so if the app port ever changes, only this one line changes. (This field is only documentation and naming; it does not open the port.)
 
 ### envFrom
 
@@ -192,7 +190,7 @@ spec:
                 name: churn-api-config
 ```
 
-همه‌ی کلیدهای ConfigMap به نام `churn-api-config` را به متغیر محیطی همین container تبدیل کن: `MLFLOW_TRACKING_URI`، `MODEL_URI`، `PREDICT_THRESHOLD`. برنامه همان‌طور که در جلسه‌های ۸ و ۹ از محیط می‌خواند، می‌خواند. اگر ConfigMap با این نام وجود نداشته باشد، pod شروع نمی‌شود و در `describe` خطا می‌بینید (`Optional: false` در خروجی `describe` یعنی همین: وجود ConfigMap اجباری است).
+Turn all the keys of the ConfigMap named `churn-api-config` into environment variables of this container: `MLFLOW_TRACKING_URI`, `MODEL_URI`, `PREDICT_THRESHOLD`. The app reads them from the environment, just as in Sessions 8 and 9. If no ConfigMap with this name exists, the pod does not start and you see an error in `describe` (`Optional: false` in the `describe` output means exactly this: the ConfigMap must exist).
 
 ### readinessProbe
 
@@ -206,15 +204,15 @@ spec:
             failureThreshold: 3
 ```
 
-سؤال این probe: «آیا این pod آماده‌ی دریافت ترافیک است؟»
+The question of this probe: "Is this pod ready to receive traffic?"
 
-- `httpGet` با `path: /ready`: Kubernetes یک `GET /ready` می‌فرستد. پاسخ ۲۰۰ تا ۳۹۹ یعنی موفق. در برنامه‌ی ما `/ready` تا وقتی مدل بار نشده ۵۰۳ می‌دهد.
-- `port: http`: به پورتی با نام `http` (همان ۸۰۰۰). نام را بالاتر تعریف کردیم.
-- `initialDelaySeconds: 5`: ۵ ثانیه بعد از شروع container اولین آزمون. (برای همین یک هشدار `connection refused` در events می‌بینید: uvicorn هنوز بالا نیامده.)
-- `periodSeconds: 5`: هر ۵ ثانیه تکرار.
-- `failureThreshold: 3`: سه شکست پشت‌سرهم لازم است تا pod «ناآماده» اعلام شود.
+- `httpGet` with `path: /ready`: Kubernetes sends a `GET /ready`. An answer from 200 to 399 means success. In our app, `/ready` returns 503 until the model is loaded.
+- `port: http`: the port with the name `http` (that is 8000). We defined the name above.
+- `initialDelaySeconds: 5`: the first check comes 5 seconds after the container starts. (This is why you see a `connection refused` warning in the events: uvicorn is not up yet.)
+- `periodSeconds: 5`: repeat every 5 seconds.
+- `failureThreshold: 3`: three failures in a row are needed before the pod is declared "not ready".
 
-وقتی readiness شکست می‌خورد، **pod از Service بیرون می‌آید (ترافیک نمی‌گیرد)، ولی restart نمی‌شود.** و در rollout، pod ناآماده را «آماده» حساب نمی‌کنند، پس `maxUnavailable: 0` قدیمی را حذف نمی‌کند.
+When readiness fails, **the pod leaves the Service (it gets no traffic), but it is not restarted.** And during a rollout, a not-ready pod does not count as "ready", so `maxUnavailable: 0` does not remove the old one.
 
 ### livenessProbe
 
@@ -228,13 +226,13 @@ spec:
             failureThreshold: 3
 ```
 
-سؤال این probe: «آیا برنامه زنده است یا گیر کرده؟»
+The question of this probe: "Is the app alive, or is it stuck?"
 
-- مسیر `/health` فقط می‌پرسد process جواب می‌دهد؛ به MLflow و مدل کاری ندارد.
-- `initialDelaySeconds: 10`: بیشتر از readiness، تا برنامه فرصت شروع داشته باشد.
-- `periodSeconds: 10` و `failureThreshold: 3`: بعد از ۳ شکست پشت‌سرهم (حدود ۳۰ ثانیه) container **restart** می‌شود.
+- The path `/health` only asks whether the process answers; it does not care about MLflow or the model.
+- `initialDelaySeconds: 10`: longer than for readiness, so the app has time to start.
+- `periodSeconds: 10` and `failureThreshold: 3`: after 3 failures in a row (about 30 seconds) the container is **restarted**.
 
-چرا `/health` و `/ready` را جدا گرفتیم؟ اگر liveness از `/ready` استفاده می‌کرد، وقتی MLflow خاموش می‌شد و مدل بار نمی‌شد، Kubernetes pod را دائم restart می‌کرد، بی‌فایده (چون مشکل از MLflow است) و با هر restart خرابی بدتر می‌شد. قاعده: liveness فقط «آیا خودم گیر کرده‌ام» را بپرسد؛ وابستگی‌های بیرونی را readiness بپرسد.
+Why did we keep `/health` and `/ready` separate? If liveness used `/ready`, then when MLflow went down and the model did not load, Kubernetes would restart the pod again and again, uselessly (because the problem is MLflow), and each restart would make the outage worse. The rule: liveness should only ask "am I stuck?"; external dependencies are checked by readiness.
 
 ### resources
 
@@ -248,20 +246,20 @@ spec:
               memory: 512Mi
 ```
 
-| فیلد | معنی |
+| Field | Meaning |
 |---|---|
-| `requests.cpu: 100m` | حداقل یک‌دهم هسته‌ی پردازنده رزرو می‌شود (`m` = هزارم هسته). scheduler با همین عدد pod را روی node جا می‌دهد |
-| `requests.memory: 256Mi` | حداقل ۲۵۶ مگابایت (دودویی) حافظه رزرو می‌شود |
-| `limits.cpu: 500m` | سقف پردازنده. بیشتر از آن **کند** می‌شود (throttle)، نه کشته |
-| `limits.memory: 512Mi` | سقف حافظه. بیشتر از آن container با **`OOMKilled`** (کد خروج ۱۳۷) کشته می‌شود |
+| `requests.cpu: 100m` | At least one tenth of a CPU core is reserved (`m` = a thousandth of a core). The scheduler uses this number to place the pod on a node |
+| `requests.memory: 256Mi` | At least 256 mebibytes (binary megabytes) of memory is reserved |
+| `limits.cpu: 500m` | The CPU ceiling. Above it, the container is **slowed down** (throttled), not killed |
+| `limits.memory: 512Mi` | The memory ceiling. Above it, the container is killed with **`OOMKilled`** (exit code 137) |
 
-در اندازه‌گیری ما هر pod حدود ۱۸۰ مگابایت حافظه مصرف کرد، پس ۵۱۲ مگابایت جای کافی دارد. اگر سقف را خیلی کوچک بگذارید (مثلاً ۱۲۸ مگابایت)، pod دائم `OOMKilled` و `CrashLoopBackOff` می‌شود؛ این در تکلیف تمرین می‌شود. تفاوت پردازنده و حافظه مهم است: پردازنده «فشردنی» است (کندتر می‌شود)، ولی حافظه نه (کشته می‌شود).
+In our measurement each pod used about 180 MB of memory, so 512 MB leaves enough room. If you set the ceiling very small (for example 128 MB), the pod becomes `OOMKilled` and `CrashLoopBackOff` all the time; you practice this in the homework. The difference between CPU and memory is important: CPU is "compressible" (it gets slower), but memory is not (it gets killed).
 
 ---
 
-## فایل `k8s/service.yaml`
+## File `k8s/service.yaml`
 
-**کار فایل:** pod‌ها می‌میرند و با IP دیگری زنده می‌شوند. Service یک نام و آدرس **ثابت** جلوی آنهاست و بین pod‌های آماده تقسیم می‌کند.
+**What the file does:** pods die and come back with a different IP. A Service is a **fixed** name and address in front of them, and it spreads traffic among the ready pods.
 
 ```yaml
 apiVersion: v1
@@ -271,7 +269,7 @@ metadata:
   namespace: churn
 ```
 
-`name: churn-api`: داخل cluster و همان namespace می‌شود با آدرس `churn-api` (یا `churn-api.churn`) به آن رسید.
+`name: churn-api`: inside the cluster and in the same namespace you can reach it with the address `churn-api` (or `churn-api.churn`).
 
 ```yaml
 spec:
@@ -279,7 +277,7 @@ spec:
     app: churn-api
 ```
 
-`selector`: Service pod‌هایی را هدف می‌گیرد که برچسب `app: churn-api` دارند، یعنی همان pod‌هایی که Deployment ساخت. این **تنها** رابطه‌ی Service با Deployment است؛ هیچ اشاره‌ی مستقیمی به نام Deployment نیست. از بین این pod‌ها فقط آنهایی که readiness آنها موفق است ترافیک می‌گیرند.
+`selector`: the Service targets the pods that have the label `app: churn-api`, which are the pods the Deployment created. This is the **only** relationship between the Service and the Deployment; there is no direct reference to the Deployment name. Among these pods, only the ones whose readiness succeeds receive traffic.
 
 ```yaml
   ports:
@@ -288,34 +286,34 @@ spec:
       targetPort: http
 ```
 
-- `port: 80`: پورتی که Service در آن گوش می‌دهد.
-- `targetPort: http`: ترافیک را به پورت **با نام** `http` در pod می‌فرستد، یعنی همان `containerPort: 8000` که در Deployment نام `http` گرفت. به همین دلیل Service شماره‌ی ۸۰۰۰ را نمی‌داند.
-- نوع Service ننوشته شده، یعنی پیش‌فرض `ClusterIP`: آدرس فقط داخل cluster. برای دیدن از لپ‌تاپ `port-forward` می‌زنیم (در جلسه‌ی ۱۲ با Ingress بدون port-forward).
+- `port: 80`: the port the Service listens on.
+- `targetPort: http`: it sends traffic to the port **with the name** `http` in the pod, which is the `containerPort: 8000` that got the name `http` in the Deployment. This is why the Service does not know the number 8000.
+- The Service type is not written, so it is the default `ClusterIP`: an address only inside the cluster. To see it from your laptop we use `port-forward` (in Session 12 we use an Ingress, with no port-forward).
 
-### زنجیره‌ی ارتباط همه‌ی فایل‌ها
+### The chain connecting all the files
 
 ```text
-ConfigMap churn-api-config  <-- envFrom (نام) -- Deployment churn-api
+ConfigMap churn-api-config  <-- envFrom (by name) -- Deployment churn-api
                                                      |
                                     template.labels: app=churn-api
-                                                     |   (ReplicaSet دو Pod می‌سازد)
-Service churn-api -- selector: app=churn-api --> Pod ها (فقط آماده‌ها)
-   port 80 --> targetPort "http" --> containerPort 8000 (نام http)
+                                                     |   (the ReplicaSet creates two Pods)
+Service churn-api -- selector: app=churn-api --> the Pods (only the ready ones)
+   port 80 --> targetPort "http" --> containerPort 8000 (named http)
 ```
 
-سه اتصال را حفظ کنید: **نام ConfigMap** (در `envFrom`)، **برچسب `app: churn-api`** (در selector Deployment، قالب pod و selector Service)، و **نام پورت `http`** (در Deployment، probe‌ها و Service). غلط تایپی در هر کدام معمولاً یک خطای ساکت است: مثلاً Service بدون endpoint و اتصال بی‌جواب.
+Remember three connections: the **ConfigMap name** (in `envFrom`), the **label `app: churn-api`** (in the Deployment selector, the pod template and the Service selector), and the **port name `http`** (in the Deployment, the probes and the Service). A typo in any of them is usually a silent error: for example a Service with no endpoints and a connection that gets no answer.
 
 ---
 
-## فایل `Makefile`
+## File `Makefile`
 
-**کار فایل:** همان Makefile جلسه‌ی ۱۰ است (هدف‌های `data` تا `rollback`) به‌علاوه‌ی متغیرها و چهار هدف تازه. فقط بخش جدید توضیح داده می‌شود.
+**What the file does:** it is the same Makefile as Session 10 (the targets `data` to `rollback`) plus new variables and four new targets. Only the new part is explained.
 
 ```makefile
 .PHONY: ... k8s-up k8s-deploy k8s-status k8s-forward
 ```
 
-چهار نام تازه به فهرست هدف‌هایی که نام فایل نیستند اضافه شده است.
+Four new names are added to the list of targets that are not file names.
 
 ```makefile
 CLUSTER ?= mlops
@@ -325,15 +323,15 @@ LAB_DIR ?= $(HOME)/mlops-lab
 FORWARD_PORT ?= 8002
 ```
 
-| متغیر | معنی |
+| Variable | Meaning |
 |---|---|
-| `CLUSTER` | نام cluster kind (`mlops`) |
-| `KCTX` | نام context که kind می‌سازد: همیشه `kind-` و نام cluster. با `$(CLUSTER)` ساخته می‌شود، پس اگر cluster را عوض کنید خودش دنبال می‌آید |
-| `KUBECTL` | دستور کامل `kubectl --context kind-mlops`. با `=` (بدون `?`) نوشته شده چون قرار نیست از بیرون عوض شود، ولی چون از `KCTX` ساخته می‌شود تغییر `KCTX` را می‌گیرد |
-| `LAB_DIR` | مخزن دوره، که `kind-up.sh` در آن است |
-| `FORWARD_PORT` | پورت لپ‌تاپ برای port-forward (`8002`؛ ۸۰۰۱ مال جلسه‌ی ۹ و ۸۰۹۰ مال جلسه‌ی ۱۰ است) |
+| `CLUSTER` | The name of the kind cluster (`mlops`) |
+| `KCTX` | The context name that kind creates: always `kind-` and the cluster name. It is built with `$(CLUSTER)`, so if you change the cluster it follows by itself |
+| `KUBECTL` | The full command `kubectl --context kind-mlops`. It is written with `=` (without `?`) because it is not meant to be changed from outside, but since it is built from `KCTX`, it picks up a change of `KCTX` |
+| `LAB_DIR` | The course repo, where `kind-up.sh` lives |
+| `FORWARD_PORT` | The laptop port for port-forward (`8002`; 8001 belonged to Session 9 and 8090 to Session 10) |
 
-علامت `?=` یعنی فقط اگر از بیرون مقدار داده نشده باشد (مثلاً `make k8s-forward FORWARD_PORT=8003`). دلیل اصلی `KUBECTL`: هر دستور kubectl در Makefile صریحاً context را می‌گوید، پس اگر context فعلی شما cluster دیگری باشد، Makefile هیچ‌وقت به آن نمی‌رسد.
+The sign `?=` means "only if no value was given from outside" (for example `make k8s-forward FORWARD_PORT=8003`). The main reason for `KUBECTL`: every kubectl command in the Makefile states the context explicitly, so if your current context is another cluster, the Makefile never reaches it.
 
 ```makefile
 k8s-up:
@@ -341,10 +339,10 @@ k8s-up:
 	docker network connect $(NETWORK) $(CLUSTER)-control-plane 2>/dev/null || true
 ```
 
-هدف `k8s-up` دو دستور دارد:
+The target `k8s-up` has two commands:
 
-1. `kind-up.sh`: اسکریپت دوره، که در بخش بعد توضیح داده شده (registry و cluster).
-2. `docker network connect`: container node (نامش همیشه `<cluster>-control-plane` است، یعنی `mlops-control-plane`) را به شبکه‌ی `mlops-lab` وصل می‌کند. `$(NETWORK)` از Makefile قدیمی است (`mlops-lab`). دلیل: kind به‌طور پیش‌فرض node را فقط به شبکه‌ی Docker به نام `kind` می‌گذارد، و از آنجا نام `mlflow` شناخته نمی‌شود. بعد از اتصال، pod‌ها می‌توانند `http://mlflow:5000` را پیدا کنند. بخش `2>/dev/null || true`: اگر قبلاً وصل بود، Docker خطا می‌دهد؛ خطا را پنهان می‌کنیم و ادامه می‌دهیم، تا اجرای دوباره مشکلی نسازد.
+1. `kind-up.sh`: the course script, explained in the next section (registry and cluster).
+2. `docker network connect`: it connects the node container (its name is always `<cluster>-control-plane`, so `mlops-control-plane`) to the `mlops-lab` network. `$(NETWORK)` comes from the old Makefile (`mlops-lab`). The reason: by default kind puts the node only on the Docker network called `kind`, and the name `mlflow` is not known there. After the connection, the pods can find `http://mlflow:5000`. The part `2>/dev/null || true`: if it was already connected, Docker gives an error; we hide the error and continue, so running it again causes no problem.
 
 ```makefile
 k8s-deploy:
@@ -353,11 +351,11 @@ k8s-deploy:
 	$(KUBECTL) -n churn rollout status deployment/churn-api --timeout=180s
 ```
 
-هدف `k8s-deploy` سه دستور دارد:
+The target `k8s-deploy` has three commands:
 
-1. namespace را اول می‌سازد (چون فایل‌ها به ترتیب الفبا اعمال می‌شوند و `configmap.yaml` قبل از `namespace.yaml` می‌آید).
-2. همه‌ی پوشه‌ی `k8s/` را اعمال می‌کند. `apply` یعنی «وضعیت دلخواه را از این فایل بگیر». اگر منبع وجود نداشت می‌سازد (`created`)، اگر تفاوت داشت عوض می‌کند (`configured`)، و اگر یکی بود کاری نمی‌کند (`unchanged`). پس بی‌خطر قابل تکرار است.
-3. `rollout status` منتظر می‌ماند تا Deployment کامل آماده شود (حداکثر ۱۸۰ ثانیه). اگر نشد، با خطا تمام می‌شود و `make` هم شکست می‌خورد.
+1. It creates the namespace first (because files are applied in alphabetical order and `configmap.yaml` comes before `namespace.yaml`).
+2. It applies the whole `k8s/` folder. `apply` means "take the desired state from this file". If the resource does not exist, it creates it (`created`); if it differs, it changes it (`configured`); and if it is the same, it does nothing (`unchanged`). So it is safe to repeat.
+3. `rollout status` waits until the Deployment is fully ready (at most 180 seconds). If it is not, it ends with an error and `make` fails too.
 
 ```makefile
 k8s-status:
@@ -365,74 +363,72 @@ k8s-status:
 	$(KUBECTL) -n churn rollout history deployment/churn-api
 ```
 
-هدف `k8s-status`: چهار نوع منبع را با یک `get` نشان می‌دهد (فهرست با ویرگول، بدون فاصله) و بعد تاریخچه‌ی revision‌ها. `-n churn` یعنی «در namespace churn»؛ بدون آن kubectl به namespace `default` نگاه می‌کند و چیزی نمی‌بیند.
+The target `k8s-status`: it shows four resource types with one `get` (a comma-separated list, with no spaces) and then the revision history. `-n churn` means "in the namespace churn"; without it, kubectl looks at the namespace `default` and sees nothing.
 
 ```makefile
 k8s-forward:
 	$(KUBECTL) -n churn port-forward svc/churn-api $(FORWARD_PORT):80
 ```
 
-هدف `k8s-forward`: تونل از پورت `8002` لپ‌تاپ به پورت ۸۰ سرویس. تا زمانی که اجرا شود ترمینال را پر می‌کند (با Ctrl+C قطع می‌شود). یک نکته: port-forward وقتی به یک Service می‌زنید، یک pod مشخص را انتخاب می‌کند و به همان وصل می‌ماند، پس اگر آن pod عوض شود تونل قطع می‌شود و باید دوباره اجرایش کنید. این ابزار **تست** است، نه راه ورود کاربران.
+The target `k8s-forward`: a tunnel from port `8002` on your laptop to port 80 of the Service. While it runs, it keeps the terminal busy (stop it with Ctrl+C). One note: when you port-forward to a Service, it picks one specific pod and stays connected to it, so if that pod is replaced, the tunnel drops and you must run it again. This is a **testing** tool, not the way users reach the service.
 
-جلوی خط‌های دستور باید TAB باشد، نه فاصله.
-
----
-
-## اسکریپت `scripts/kind-up.sh` (از مخزن دوره)
-
-این اسکریپت را کپی نمی‌کنید؛ `make k8s-up` آن را از `~/mlops-lab/scripts` اجرا می‌کند. هدفش ساخت registry و cluster است. چند ویژگی که ارزش دانستن دارد: با `set -euo pipefail` شروع می‌شود (در اولین خطا بایستد)، و هر مرحله اول بررسی می‌کند که انجام نشده باشد، پس اجرای دوباره بی‌خطر است.
-
-**مرحله ۱: registry محلی.** اگر container به نام `kind-registry` در حال اجرا نباشد، آن را با image رجیستری از `versions.env` می‌سازد: پورت `5001` لپ‌تاپ (فقط روی `127.0.0.1`) به ۵۰۰۰ داخل container، با `--restart=always` تا بعد از ری‌استارت Docker دوباره بالا بیاید. تمام image‌هایی که با `make push` می‌فرستید اینجا ذخیره می‌شوند.
-
-**مرحله ۲: cluster.** اگر `kind get clusters` نامی برابر `mlops` نداشته باشد، `kind create cluster` اجرا می‌شود با image node مشخص (نسخه‌ی Kubernetes پین‌شده در `versions.env`) و فایل `k8s/kind-config.yaml`، و `--wait 120s` تا node آماده شود. در این مرحله است که kubeconfig شما تغییر می‌کند و context فعلی `kind-mlops` می‌شود.
-
-**مرحله ۳: اتصال registry به node.** برای هر node، دو کار:
-
-- داخل node فایل `hosts.toml` ساخته می‌شود که به containerd می‌گوید آدرس `localhost:5001` را در واقع از `http://kind-registry:5000` بگیرد. (داخل node، `localhost` خود node است، نه لپ‌تاپ، پس بدون این نگاشت pull نمی‌شد.)
-- container رجیستری به شبکه‌ی `kind` وصل می‌شود (اگر نبود) تا node بتواند نام `kind-registry` را پیدا کند.
-
-بعد یک ConfigMap به نام `local-registry-hosting` در namespace `kube-public` ساخته می‌شود. این یک قرارداد استاندارد است که ابزارها از آن می‌فهمند registry محلی کجاست؛ همان خطی که در خروجی `configmap/local-registry-hosting created` دیدید.
-
-**مرحله ۴: image‌های آفلاین.** اگر فایل `images/kind-preload.tar.gz` وجود داشته باشد (در بسته‌ی آفلاین کلاس)، image‌های لازم افزونه‌ها بدون اینترنت داخل node بارگذاری می‌شود.
-
-**مرحله ۵: افزونه‌های اختیاری.** برای جلسه‌ی ۱۱ هیچ آرگومانی نمی‌دهیم و این مرحله اجرا نمی‌شود. گزینه‌ی `--ingress` (جلسه‌ی ۱۲) Traefik و `--monitoring` (جلسه‌ی ۱۳) Prometheus و Grafana را با Helm نصب می‌کنند.
-
-در پایان `kubectl get nodes -o wide` و یک پیام نهایی چاپ می‌شود.
-
-### فایل `k8s/kind-config.yaml` (از مخزن دوره)
-
-یک cluster با یک node که هم control-plane است و هم کار اجرا را انجام می‌دهد (برای لپ‌تاپ‌های ۱۶ گیگابایتی کافی است). `name: mlops` نام cluster را تعیین می‌کند، و نام context (`kind-mlops`) و نام container node (`mlops-control-plane`) از آن می‌آید. برچسب `ingress-ready: "true"` و `extraPortMappings` (پورت‌های ۸۰۸۰ و ۸۴۴۳ لپ‌تاپ) برای جلسه‌ی ۱۲ آماده شده‌اند؛ در این جلسه استفاده نمی‌شوند. گزینه‌ی `listenAddress: "127.0.0.1"` یعنی فقط خود لپ‌تاپ می‌تواند به آنها وصل شود.
+The command lines must start with a TAB, not spaces.
 
 ---
 
-## دستورهای kubectl که در این جلسه می‌زنید
+## Script `scripts/kind-up.sh` (from the course repo)
 
-| دستور | کار |
+You do not copy this script; `make k8s-up` runs it from `~/mlops-lab/scripts`. Its purpose is to create the registry and the cluster. A few features worth knowing: it starts with `set -euo pipefail` (stop at the first error), and each step first checks that it has not already been done, so running it again is safe.
+
+**Step 1: the local registry.** If a container named `kind-registry` is not running, it creates it with the registry image from `versions.env`: laptop port `5001` (only on `127.0.0.1`) to 5000 inside the container, with `--restart=always` so it comes back after a Docker restart. All the images you send with `make push` are stored here.
+
+**Step 2: the cluster.** If `kind get clusters` does not list a name equal to `mlops`, it runs `kind create cluster` with a specific node image (the Kubernetes version pinned in `versions.env`) and the file `k8s/kind-config.yaml`, and `--wait 120s` so the node is ready. This is the step where your kubeconfig changes and the current context becomes `kind-mlops`.
+
+**Step 3: connecting the registry to the node.** For each node, two things:
+
+- Inside the node a `hosts.toml` file is created that tells containerd to fetch the address `localhost:5001` from `http://kind-registry:5000` instead. (Inside the node, `localhost` is the node itself, not your laptop, so without this mapping the pull would fail.)
+- The registry container is connected to the `kind` network (if it was not) so the node can find the name `kind-registry`.
+
+Then a ConfigMap named `local-registry-hosting` is created in the namespace `kube-public`. This is a standard convention that tools use to learn where the local registry is; it is the same line you saw in the output as `configmap/local-registry-hosting created`.
+
+**Step 4: offline images.** If the file `images/kind-preload.tar.gz` exists (in the class offline bundle), the images that the add-ons need are loaded into the node without internet.
+
+**Step 5: optional add-ons.** For Session 11 we pass no arguments and this step does not run. The option `--ingress` (Session 12) installs Traefik, and `--monitoring` (Session 13) installs Prometheus and Grafana with Helm.
+
+At the end, `kubectl get nodes -o wide` and a final message are printed.
+
+### File `k8s/kind-config.yaml` (from the course repo)
+
+A cluster with one node that is both the control-plane and does the running work (enough for 16 GB laptops). `name: mlops` sets the cluster name, and the context name (`kind-mlops`) and the node container name (`mlops-control-plane`) come from it. The label `ingress-ready: "true"` and `extraPortMappings` (laptop ports 8080 and 8443) are prepared for Session 12; they are not used in this session. The option `listenAddress: "127.0.0.1"` means only the laptop itself can connect to them.
+
+---
+
+## The kubectl commands you run in this session
+
+| Command | What it does |
 |---|---|
-| `apply -f فایل` | وضعیت دلخواه را از فایل اعمال کن (بساز یا عوض کن) |
-| `get TYPE` | فهرست منابع. گزینه‌ها: `-o wide` ستون بیشتر، `-w` تماشای زنده، `-l app=churn-api` فیلتر با برچسب |
-| `describe TYPE NAME` | جزئیات یک منبع و در انتها `Events` آن |
-| `logs NAME` | لاگ (stdout) یک pod. `deploy/churn-api` یعنی یکی از pod‌های آن Deployment |
-| `get events --sort-by=.lastTimestamp` | رویدادهای namespace به ترتیب زمان |
-| `delete pod NAME` | pod را حذف کن (ReplicaSet دوباره می‌سازد) |
-| `set image deployment/X api=IMAGE` | image یک container را عوض کن (یک rollout می‌سازد) |
-| `rollout status` / `history` / `undo` / `restart` | دیدن پیشرفت، تاریخچه، برگشت، و ساخت دوباره‌ی همه‌ی pod‌ها |
-| `annotate ... kubernetes.io/change-cause=...` | ثبت دلیل تغییر در تاریخچه |
-| `patch configmap NAME -p JSON` | یک بخش از منبع را مستقیم عوض کن |
-| `exec deploy/X -- دستور` | یک دستور را داخل container اجرا کن |
-| `port-forward svc/X لپ‌تاپ:سرویس` | تونل موقت از لپ‌تاپ |
+| `apply -f FILE` | Apply the desired state from the file (create or change) |
+| `get TYPE` | List resources. Options: `-o wide` more columns, `-w` live watch, `-l app=churn-api` filter by label |
+| `describe TYPE NAME` | Details of one resource and, at the end, its `Events` |
+| `logs NAME` | The log (stdout) of a pod. `deploy/churn-api` means one of the pods of that Deployment |
+| `get events --sort-by=.lastTimestamp` | The namespace events in time order |
+| `delete pod NAME` | Delete the pod (the ReplicaSet creates it again) |
+| `set image deployment/X api=IMAGE` | Change the image of a container (creates a rollout) |
+| `rollout status` / `history` / `undo` / `restart` | See progress, see history, go back, and recreate all the pods |
+| `annotate ... kubernetes.io/change-cause=...` | Record the reason for a change in the history |
+| `patch configmap NAME -p JSON` | Change one part of a resource directly |
+| `exec deploy/X -- COMMAND` | Run a command inside the container |
+| `port-forward svc/X LAPTOP_PORT:SERVICE_PORT` | A temporary tunnel from the laptop |
 
-فرق دو سبک کار: **declarative** (`apply -f` از فایل؛ فایل منبع حقیقت است) و **imperative** (`set image`، `patch`؛ سریع برای آزمایش ولی در Git ثبت نمی‌شود). تیم‌ها تغییرات ماندگار را همیشه با فایل می‌دهند.
+The difference between two ways of working: **declarative** (`apply -f` from a file; the file is the source of truth) and **imperative** (`set image`, `patch`; quick for experiments but not recorded in Git). Teams always make lasting changes through files.
 
 ---
 
-## پرسش‌هایی برای فکر کردن
+## Questions to think about
 
-1. اگر برچسب `app: churn-api` را فقط در قالب pod به `app: churn` تغییر دهیم (و selector را دست نزنیم) چه می‌شود؟ Deployment و Service هر کدام چه واکنشی دارند؟
-2. با `maxUnavailable: 0` و `maxSurge: 1` و دو replica، اگر node فقط جای ۲ pod داشته باشد، rollout گیر می‌کند؟ چه فرقی با `maxUnavailable: 1` و `maxSurge: 0` دارد؟
-3. چرا `livenessProbe` را روی `/ready` نگذاشتیم؟ اگر گذاشته بودیم و MLflow برای ده دقیقه خاموش می‌شد، چه اتفاقی می‌افتاد؟
-4. چرا `rollout undo` تغییر ConfigMap را برنمی‌گرداند؟ چه راهی می‌شناسید که تغییر ConfigMap هم خودکار یک rollout بسازد؟ (اشاره: به جای ConfigMap بودن، به بخشی از قالب pod فکر کنید که با تغییر محتوا تغییر کند.)
-5. تفاوت `requests` و `limits` برای scheduler چیست؟ اگر مجموع `requests` همه‌ی pod‌ها از ظرفیت node بیشتر باشد، pod جدید چه وضعیتی می‌گیرد؟
-6. چرا نوشتن `image: churn-api:latest` برای rollback بد است؟
-
-</div>
+1. If we change the label `app: churn-api` to `app: churn` only in the pod template (and leave the selector alone), what happens? How do the Deployment and the Service each react?
+2. With `maxUnavailable: 0`, `maxSurge: 1` and two replicas, if the node has room for only 2 pods, does the rollout get stuck? What is the difference from `maxUnavailable: 1` and `maxSurge: 0`?
+3. Why did we not put the `livenessProbe` on `/ready`? If we had, and MLflow was off for ten minutes, what would happen?
+4. Why does `rollout undo` not revert a ConfigMap change? What way do you know to make a ConfigMap change create a rollout automatically too? (Hint: instead of the ConfigMap being separate, think about a part of the pod template that changes when the content changes.)
+5. What is the difference between `requests` and `limits` for the scheduler? If the sum of the `requests` of all pods is more than the node capacity, what status does a new pod get?
+6. Why is writing `image: churn-api:latest` bad for rollback?

@@ -1,15 +1,13 @@
-<div dir="rtl">
+# Session 6 Lab — MLflow Tracking and Connecting It to the Project
 
-# آزمایشگاه جلسه‌ی ۶ — MLflow Tracking و اتصال آن به پروژه
+In this lab you start the MLflow server with Compose (metadata in SQLite, artifacts on SeaweedFS), change the `evaluate` stage of the DVC pipeline so that it logs every run to MLflow, run several `dvc exp run` experiments, and compare the results in the UI.
 
-در این آزمایشگاه سرور MLflow را با Compose بالا می‌آورید (متادیتا در SQLite، artifactها روی SeaweedFS)، مرحله‌ی `evaluate` پایپ‌لاین DVC را طوری تغییر می‌دهید که هر اجرا را در MLflow ثبت کند، چند آزمایش `dvc exp run` اجرا می‌کنید و نتیجه‌ها را در UI مقایسه می‌کنید.
+Approximate time: 75 minutes.
 
-زمان تقریبی: ۷۵ دقیقه.
+## Before you start
 
-## پیش از شروع
-
-1. پروژه‌ی جلسه‌ی ۵ سالم باشد: پایپ‌لاین سه مرحله‌ای کار می‌کند، `main` شامل tag `v0.3.0` است، SeaweedFS و Gitea روشن‌اند.
-2. مخزن دوره را به‌روز کنید و مسیر این پوشه را نگه دارید:
+1. Your Session 5 project must be healthy: the three-stage pipeline works, `main` contains the tag `v0.3.0`, and SeaweedFS and Gitea are running.
+2. Update the course repo and remember the path of this folder:
 
 ```bash
 git -C ~/mlops-lab pull
@@ -19,7 +17,7 @@ git -C ~/mlops-lab pull
 K=~/mlops-lab/s06
 ```
 
-3. سلامت پروژه را بسنجید:
+3. Check that the project is healthy:
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull
@@ -29,78 +27,78 @@ cd ~/work/churn-mlops && git switch main && git pull
 uv run dvc status
 ```
 
-انتظار: `Data and pipelines are up to date.`
+Expected: `Data and pipelines are up to date.`
 
-همه‌ی دستورهای بعد در پوشه‌ی `~/work/churn-mlops` اجرا می‌شوند، مگر جایی که گفته شده. اگر ترمینال را بستید، خط `K=...` را دوباره بزنید.
+All commands below run in the folder `~/work/churn-mlops`, unless it says otherwise. If you closed your terminal, run the `K=...` line again.
 
-فایل‌ها را با VS Code (`code .`) یا `nano` ویرایش کنید.
+Edit files with VS Code (`code .`) or `nano`.
 
-## مفهوم‌ها در یک نگاه
+## Concepts at a glance
 
-| واژه | معنی در MLflow |
+| Term | Meaning in MLflow |
 | --- | --- |
-| experiment | گروهی از اجراها؛ ما یکی داریم با نام `churn` |
-| run | یک اجرا؛ هر بار که `evaluate` اجرا شود یک run ثبت می‌شود |
-| param | ورودی اجرا (مثل `train.C`)، یک‌بار ثبت می‌شود |
-| metric | عدد نتیجه (مثل `roc_auc`) |
-| tag | برچسب متنی (مثل md5 داده) |
-| artifact | فایل خروجی اجرا (مثل `metrics.json` و مدل) |
+| experiment | A group of runs; we have one, named `churn` |
+| run | One execution; every time `evaluate` runs, one run is logged |
+| param | An input of the run (like `train.C`), logged once |
+| metric | A result number (like `roc_auc`) |
+| tag | A text label (like the md5 of the data) |
+| artifact | An output file of the run (like `metrics.json` and the model) |
 
-معماری سرور در این آزمایشگاه:
+The server architecture in this lab:
 
-| بخش | کجاست |
+| Part | Where it is |
 | --- | --- |
-| backend store (param، metric، tag) | فایل SQLite داخل volume کانتینر `mlflow` |
-| artifact store (فایل‌ها) | سطل `s3://mlflow` روی SeaweedFS |
-| دسترسی کلاینت به artifact | از راه خود سرور (`--serve-artifacts`)؛ کلاینت روی لپ‌تاپ کلید S3 نمی‌خواهد |
+| backend store (param, metric, tag) | A SQLite file inside the volume of the `mlflow` container |
+| artifact store (files) | The bucket `s3://mlflow` on SeaweedFS |
+| Client access to artifacts | Through the server itself (`--serve-artifacts`); the client on your laptop does not need an S3 key |
 
-## نتیجه‌ی نهایی
+## End result
 
-- سرور MLflow روی `http://localhost:5050` با experiment به نام `churn`
-- چهار run (یکی از `dvc repro` و سه تا از `dvc exp run`) با param، metric، tag، `metrics.json` و مدل
-- <bdi dir="rtl">artifactها روی `s3://mlflow` در SeaweedFS</bdi>
-- کد در Git با tag نسخه‌ی `v0.4.0`
+- The MLflow server at `http://localhost:5050` with an experiment named `churn`
+- Four runs (one from `dvc repro` and three from `dvc exp run`) with param, metric, tag, `metrics.json` and the model
+- The artifacts on `s3://mlflow` in SeaweedFS
+- The code in Git with the release tag `v0.4.0`
 
-## فایل‌های این پوشه
+## Files in this folder
 
-| فایل | مقصد در پروژه | کار |
+| File | Destination in project | Purpose |
 | --- | --- | --- |
-| `churn/evaluate.py` | `src/churn/` | همان مرحله‌ی `evaluate` به‌علاوه‌ی ثبت run در MLflow (جای فایل قبلی) |
-| `scripts/list_runs.py` | `scripts/` | چاپ جدول run‌ها در ترمینال |
-| `tests/test_tracking.py` | `tests/` | سه آزمون برای ثبت run (بدون نیاز به سرور) |
-| `Makefile` | ریشه‌ی پروژه | هدف تازه‌ی `make runs` |
+| `churn/evaluate.py` | `src/churn/` | The same `evaluate` stage, plus logging a run to MLflow (replaces the old file) |
+| `scripts/list_runs.py` | `scripts/` | Prints a table of the runs in the terminal |
+| `tests/test_tracking.py` | `tests/` | Three tests for logging a run (no server needed) |
+| `Makefile` | project root | The new target `make runs` |
 
-توضیح خط‌به‌خط کد این جلسه به فارسی: [CODE.md](CODE.md) (در VS Code با Ctrl+Shift+V یا در GitHub باز کنید).
+Line-by-line explanation of this session's code: [CODE.md](CODE.md) (open it in VS Code with Ctrl+Shift+V, or on GitHub).
 
 ---
 
-## گام ۱ — بالا آوردن سرور MLflow (۱۰ دقیقه)
+## Step 1 — Start the MLflow server (10 min)
 
 ```bash
 cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow
 ```
 
-بار اول، Compose تصویر `mlops/mlflow-server:3.17.2` را می‌سازد؛ چند دقیقه طول می‌کشد. وضعیت را ببینید:
+The first time, Compose builds the image `mlops/mlflow-server:3.17.2`; this takes a few minutes. Check the status:
 
 ```bash
 docker compose ps
 ```
 
-انتظار: دو سرویس `seaweedfs` (با `healthy`) و `mlflow` در حالت `Up`؛ پورت‌ها `127.0.0.1:8333` برای S3 و `127.0.0.1:5050` برای MLflow.
+Expected: two services, `seaweedfs` (with `healthy`) and `mlflow` in the state `Up`; the ports are `127.0.0.1:8333` for S3 and `127.0.0.1:5050` for MLflow.
 
 ```bash
 curl -s http://localhost:5050/health
 ```
 
-انتظار: `OK`
+Expected: `OK`
 
-به پروژه برگردید و شاخه‌ی تازه بسازید:
+Go back to the project and create a new branch:
 
 ```bash
 cd ~/work/churn-mlops && git switch -c feature/mlflow-tracking
 ```
 
-سه متغیر را به فایل `.env` پروژه اضافه کنید (این فایل در `.gitignore` است):
+Add three variables to the project's `.env` file (this file is in `.gitignore`):
 
 ```bash
 cat >> .env <<'EOF'
@@ -110,94 +108,94 @@ MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false
 EOF
 ```
 
-| متغیر | کار |
+| Variable | Purpose |
 | --- | --- |
-| `MLFLOW_TRACKING_URI` | نشانی سرور؛ کد ما اگر این متغیر نباشد همین مقدار را پیش‌فرض می‌گیرد |
-| `MLFLOW_DISABLE_AGENT_HINT` | خط راهنمای اضافه‌ی MLflow 3.16 را هنگام import خاموش می‌کند |
-| `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD` | دانلود artifact از راه سرور؛ بدون آن `load_model` از روی لپ‌تاپ آویزان می‌شود (عیب‌یابی را ببینید) |
+| `MLFLOW_TRACKING_URI` | The server address; if this variable is missing, our code uses this value as the default |
+| `MLFLOW_DISABLE_AGENT_HINT` | Turns off the extra hint line that MLflow 3.16 prints at import |
+| `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD` | Downloads artifacts through the server; without it, `load_model` hangs from your laptop (see Troubleshooting) |
 
 ```bash
 set -a; source .env; set +a
 ```
 
-در هر ترمینال تازه این دستور را دوباره بزنید (مثل جلسه‌ی ۴). حالا سطل‌های SeaweedFS را ببینید:
+Run this command again in every new terminal (as in Session 4). Now look at the SeaweedFS buckets:
 
 ```bash
 uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 ls
 ```
 
-انتظار: هر دو سطل `dvc` و `mlflow` در فهرست باشند. اگر `mlflow` نبود، بسازید:
+Expected: both buckets `dvc` and `mlflow` are in the list. If `mlflow` is missing, create it:
 
 ```bash
 uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 mb s3://mlflow
 ```
 
-مرورگر را روی `http://localhost:5050` باز کنید. در MLflow نسخه‌ی 3.16 بالای نوار کناری دو دکمه هست: **GenAI** و **Model training**. UI اول صفحه‌ی GenAI (Traces، Judges، …) را نشان می‌دهد؛ روی **Model training** کلیک کنید تا فهرست Runها دیده شود. هنوز فقط experiment به نام `Default` هست؛ `churn` را اولین اجرا می‌سازد. اگر پنل «MLflow Assistant» باز شد، با ضربدر ببندید.
+Open your browser at `http://localhost:5050`. In MLflow version 3.16, at the top of the sidebar there are two buttons: **GenAI** and **Model training**. The UI first shows the GenAI page (Traces, Judges, ...); click **Model training** to see the list of runs. At this point there is only an experiment named `Default`; the first run creates `churn`. If the "MLflow Assistant" panel opens, close it with the X.
 
-> **نکته:** اسکرین‌شات‌ها و خروجی‌های این جلسه با MLflow 3.16.0 گرفته شده‌اند. پین دوره اکنون 3.17.2 است و نمای اولیه‌ی UI (دکمه‌های GenAI و Model training) روی 3.17.2 هنوز دوباره بررسی نشده است.
+> **Note:** The screenshots and outputs of this session were taken with MLflow 3.16.0. The course pin is now 3.17.2, and the first view of the UI (the GenAI and Model training buttons) has not yet been re-checked on 3.17.2.
 
-## گام ۲ — اتصال کد به MLflow (۱۰ دقیقه)
+## Step 2 — Connect the code to MLflow (10 min)
 
-<bdi dir="rtl">MLflow را با نسخه‌ی دقیق به پروژه اضافه کنید:</bdi>
+Add MLflow to the project with the exact version:
 
 ```bash
 uv add mlflow==3.17.2
 ```
 
-انتظار: در پایان فهرست بسته‌ها `+ mlflow==3.17.2` (حدود ۴۸ بسته‌ی تازه). فایل‌های `pyproject.toml` و `uv.lock` عوض می‌شوند.
+Expected: at the end of the package list you see `+ mlflow==3.17.2` (about 48 new packages). The files `pyproject.toml` and `uv.lock` change.
 
-فایل‌های آماده را کپی کنید:
+Copy the ready-made files:
 
 ```bash
 cp $K/churn/evaluate.py src/churn/ && cp $K/scripts/list_runs.py scripts/ && cp $K/tests/test_tracking.py tests/ && cp $K/Makefile .
 ```
 
-> اگر به `Makefile` خودتان هدف دیگری اضافه کرده‌اید، فقط هدف `runs` را از فایل جدید به آن اضافه کنید.
+> If you added another target to your own `Makefile`, add only the `runs` target from the new file to it.
 
-دو خط به `.gitignore` اضافه کنید. MLflow اگر نشانی سرور را نشناسد (مثلاً در CLI بدون `.env`) فایل `mlflow.db` را در پوشه‌ی جاری می‌سازد، و آزمون‌ها ممکن است پوشه‌ی `mlruns` بسازند:
+Add two lines to `.gitignore`. If MLflow does not know the server address (for example in the CLI without `.env`), it creates the file `mlflow.db` in the current folder, and the tests may create the folder `mlruns`:
 
 ```bash
 printf 'mlflow.db\nmlruns/\n' >> .gitignore
 ```
 
-حالا `src/churn/evaluate.py` را بخوانید. تابع‌ها این‌اند:
+Now read `src/churn/evaluate.py`. These are its functions:
 
-| تابع | کار |
+| Function | Purpose |
 | --- | --- |
-| `score` | بدون تغییر نسبت به جلسه‌ی ۵ |
-| `flatten` | `params.yaml` تودرتو را به کلیدهای `train.C`، `eval.threshold`، … تبدیل می‌کند |
-| `data_md5` | md5 داده‌ی خام را از فایل `data/raw/churn.csv.dvc` می‌خواند |
-| `check_server` | اگر سرور جواب ندهد، با پیام روشن همان لحظه متوقف می‌شود |
-| `log_run` | param، metric، tag، دو فایل و مدل را در MLflow ثبت می‌کند |
+| `score` | Unchanged from Session 5 |
+| `flatten` | Turns the nested `params.yaml` into keys like `train.C`, `eval.threshold`, ... |
+| `data_md5` | Reads the md5 of the raw data from the file `data/raw/churn.csv.dvc` |
+| `check_server` | If the server does not answer, stops right away with a clear message |
+| `log_run` | Logs the params, metrics, tags, two files and the model to MLflow |
 
-آنچه در هر run ثبت می‌شود:
+What is logged in every run:
 
-| نوع | مقدار |
+| Type | Value |
 | --- | --- |
-| params | همه‌ی `params.yaml` (`data.test_size`، `train.C`، `eval.threshold`، …) |
-| metrics | `roc_auc` و `f1` |
-| tags | `data_md5` (نسخه‌ی داده)؛ commit و شاخه‌ی Git را خود MLflow به‌صورت `mlflow.source.git.*` ثبت می‌کند |
-| artifacts | `metrics.json` و `params.yaml` |
-| مدل | `mlflow.sklearn.log_model` با `signature` (نوع ستون‌های ورودی و خروجی) و `input_example` (پنج ردیف نمونه) |
+| params | All of `params.yaml` (`data.test_size`, `train.C`, `eval.threshold`, ...) |
+| metrics | `roc_auc` and `f1` |
+| tags | `data_md5` (the data version); MLflow itself logs the Git commit and branch as `mlflow.source.git.*` |
+| artifacts | `metrics.json` and `params.yaml` |
+| model | `mlflow.sklearn.log_model` with a `signature` (the types of the input and output columns) and an `input_example` (five sample rows) |
 
-دو تصمیم طراحی:
+Two design decisions:
 
-- **سرور اجباری است.** اگر `evaluate` بی‌سرور بی‌صدا رد می‌شد، `dvc repro` موفق به نظر می‌رسید ولی run گم می‌شد. پس `check_server` با خطای روشن متوقف می‌کند. برای آزمون‌ها سرور لازم نیست: آن‌ها `MLFLOW_TRACKING_URI` را روی یک فایل SQLite موقت می‌گذارند.
-- <bdi dir="rtl">**`mlflow` فقط در `evaluate.py` است** و `dvc.yaml` عوض نمی‌شود. فایل `evaluate.py` از قبل وابستگی مرحله‌ی `evaluate` است.</bdi>
+- **The server is required.** If `evaluate` silently skipped logging when there is no server, `dvc repro` would look successful but the run would be lost. So `check_server` stops with a clear error. The tests do not need a server: they set `MLFLOW_TRACKING_URI` to a temporary SQLite file.
+- **`mlflow` is only in `evaluate.py`**, and `dvc.yaml` does not change. The file `evaluate.py` is already a dependency of the `evaluate` stage.
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
 ```
 
-انتظار: `All checks passed!` و `files already formatted`.
+Expected: `All checks passed!` and `files already formatted`.
 
 ```bash
 uv run pytest -q
 ```
 
-انتظار: همه‌ی آزمون‌ها سبز؛ سه آزمون بیشتر از جلسه‌ی ۵. حدود نیم دقیقه طول می‌کشد و دو `warning` درباره‌ی SQLAlchemy و ستون‌های عددی عادی است.
+Expected: all tests green; three more tests than in Session 5. It takes about half a minute, and two `warning` lines about SQLAlchemy and numeric columns are normal.
 
-## گام ۳ — اولین run از پایپ‌لاین (۱۵ دقیقه)
+## Step 3 — The first run from the pipeline (15 min)
 
 ```bash
 uv run dvc status
@@ -209,13 +207,13 @@ evaluate:
 		modified:           src/churn/evaluate.py
 ```
 
-<bdi dir="rtl">DVC می‌داند فقط `evaluate` عوض شده. `preprocess` و `train` دوباره اجرا نمی‌شوند:</bdi>
+DVC knows that only `evaluate` changed. `preprocess` and `train` do not run again:
 
 ```bash
 uv run dvc repro
 ```
 
-انتظار (خلاصه؛ چند خط `INFO` و یک `UserWarning` از MLflow هم چاپ می‌شود که بی‌خطر است):
+Expected (summary; a few `INFO` lines and one `UserWarning` from MLflow are also printed, and they are harmless):
 
 ```
 'data/raw/churn.csv.dvc' didn't change, skipping
@@ -231,7 +229,7 @@ mlflow: run 0d539915 logged to experiment 'churn' at http://localhost:5050
 Updating lock file 'dvc.lock'
 ```
 
-متریک همان جلسه‌ی ۵ است؛ پایپ‌لاین عوض نشد، فقط حالا ثبت می‌شود. شناسه‌ی run شما فرق دارد. جدول را در ترمینال ببینید:
+The metric is the same as in Session 5; the pipeline did not change, it is just logged now. Your run ID is different. See the table in the terminal:
 
 ```bash
 make runs
@@ -242,21 +240,21 @@ make runs
 0d539915 C=0.1 thr=0.5 0.1       0.5   0.7493 0.701
 ```
 
-### در UI چه می‌بینید
+### What you see in the UI
 
-در `http://localhost:5050`، حالت **Model training**، experiment `churn`، روی نام run کلیک کنید:
+At `http://localhost:5050`, in **Model training** mode, open the experiment `churn` and click the name of the run:
 
-- <bdi dir="rtl">**Overview:** بخش Metrics با `roc_auc` و `f1`؛ بخش Parameters با شش param؛ Tags با `data_md5`؛ بخش Source با نام شاخه و commit. چون کد را هنوز commit نکرده‌اید، commit همان `2834c33` (یا commit آخر شما در `main`) است، یعنی پیش از این تغییر.</bdi>
-- <bdi dir="rtl">**Artifacts:** دو فایل `metrics.json` و `params.yaml`.</bdi>
-- <bdi dir="rtl">**Logged models:** یک مدل به نام `model` با وضعیت Ready. در MLflow 3 مدل هم‌رده‌ی run است و در پوشه‌ی خودش ذخیره می‌شود، نه زیر `artifacts` همان run. روی مدل کلیک کنید: `MLmodel`، `signature` و `input_example` را ببینید.</bdi>
+- **Overview:** the Metrics section with `roc_auc` and `f1`; the Parameters section with six params; Tags with `data_md5`; the Source section with the branch name and the commit. Because you have not committed the code yet, the commit is `2834c33` (or the last commit of your `main`), that is, the one before this change.
+- **Artifacts:** two files, `metrics.json` and `params.yaml`.
+- **Logged models:** one model named `model` with the status Ready. In MLflow 3 the model is at the same level as the run and is stored in its own folder, not under the `artifacts` of that run. Click the model to see `MLmodel`, the `signature` and the `input_example`.
 
-### <bdi dir="rtl">artifactها روی S3</bdi>
+### The artifacts on S3
 
 ```bash
 uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 ls s3://mlflow/ --recursive
 ```
 
-انتظار:
+Expected:
 
 ```
 2026-10-15 20:41:50         38 1/0d53991549b34f3483520bcf5f68aba4/artifacts/metrics.json
@@ -270,9 +268,9 @@ uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 ls s3://mlflow/ --recursive
 2026-10-15 20:41:53        767 1/models/m-725474ca4ea1430a9f56dc2b61c960f0/artifacts/serving_input_example.json
 ```
 
-مسیرها: عدد اول شماره‌ی experiment است؛ بعد `<run_id>/artifacts/` برای فایل‌های run و `models/<model_id>/artifacts/` برای مدل. مدل با فرمت `skops` ذخیره می‌شود (نه pickle). فایل‌ها روی لپ‌تاپ شما نیستند: کلاینت آن‌ها را به سرور می‌فرستد و سرور در `s3://mlflow` می‌نویسد.
+The paths: the first number is the experiment number; then `<run_id>/artifacts/` for the files of the run and `models/<model_id>/artifacts/` for the model. The model is saved in the `skops` format (not pickle). The files are not on your laptop: the client sends them to the server, and the server writes them to `s3://mlflow`.
 
-### <bdi dir="rtl">`dvc repro` و run: یک دام مهم</bdi>
+### `dvc repro` and runs: an important trap
 
 ```bash
 uv run dvc repro
@@ -287,9 +285,9 @@ Data and pipelines are up to date.
 make runs
 ```
 
-هنوز یک run هست. ثبت در MLflow یک **اثر جانبی** است و DVC از آن خبر ندارد: DVC فقط وقتی `evaluate` را اجرا می‌کند که ورودی‌هایش عوض شده باشند، پس بدون تغییر هیچ run تازه‌ای نمی‌آید. run تازه می‌خواهید؟ پارامتر را عوض کنید (گام ۴).
+There is still one run. Logging to MLflow is a **side effect** and DVC does not know about it: DVC runs `evaluate` only when its inputs changed, so with no change there is no new run. Do you want a new run? Change a parameter (Step 4).
 
-کد و `dvc.lock` را commit کنید (hash تازه‌ی `evaluate.py` در `dvc.lock` ثبت شده):
+Commit the code and `dvc.lock` (the new hash of `evaluate.py` is recorded in `dvc.lock`):
 
 ```bash
 git add pyproject.toml uv.lock dvc.lock src/churn/evaluate.py scripts tests Makefile .gitignore
@@ -299,17 +297,17 @@ git add pyproject.toml uv.lock dvc.lock src/churn/evaluate.py scripts tests Make
 git commit -m "feat: log every evaluation run to MLflow"
 ```
 
-## گام ۴ — سه آزمایش و مقایسه (۲۵ دقیقه)
+## Step 4 — Three experiments and a comparison (25 min)
 
-<bdi dir="rtl">`dvc exp run -S` پارامتر را موقتاً عوض می‌کند و پایپ‌لاین را اجرا می‌کند؛ چون `evaluate` هم اجرا می‌شود، هر آزمایش یک run تازه در MLflow می‌سازد. مثل جلسه‌ی ۵ بعد از هر آزمایش به حالت commit‌شده برگردید، وگرنه پارامترها روی هم انباشته می‌شوند.</bdi>
+`dvc exp run -S` changes a parameter temporarily and runs the pipeline; because `evaluate` runs too, each experiment creates a new run in MLflow. As in Session 5, go back to the committed state after each experiment, or the parameters pile up on top of each other.
 
-آزمایش اول:
+The first experiment:
 
 ```bash
 uv run dvc exp run -S train.C=0.01
 ```
 
-انتظار (خلاصه؛ نام آزمایش DVC در اجرای شما فرق دارد):
+Expected (summary; the DVC experiment name in your run is different):
 
 ```
 Reproducing experiment 'bared-bout'
@@ -332,7 +330,7 @@ Experiment results have been applied to your workspace.
 git restore params.yaml dvc.lock metrics.json && uv run dvc checkout
 ```
 
-دو آزمایش دیگر، هر کدام بعد از دستور برگشت:
+Two more experiments, each one after the go-back command:
 
 ```bash
 uv run dvc exp run -S train.C=1
@@ -350,13 +348,13 @@ uv run dvc exp run -S train.C=10
 git restore params.yaml dvc.lock metrics.json && uv run dvc checkout
 ```
 
-مقدار `train.C=0.1` را در run گام ۳ دارید. جدول در ترمینال:
+You already have the value `train.C=0.1` in the run from Step 3. The table in the terminal:
 
 ```bash
 make runs
 ```
 
-انتظار (شناسه‌ها فرق دارند، عددها نه):
+Expected (the IDs are different, the numbers are not):
 
 ```
   run_id           name    C threshold  roc_auc     f1
@@ -366,7 +364,7 @@ c57f5f0e C=0.01 thr=0.5 0.01       0.5   0.7489 0.7033
 0d539915  C=0.1 thr=0.5  0.1       0.5   0.7493 0.7010
 ```
 
-همین مقایسه را DVC هم نشان می‌دهد (برای مقایسه با MLflow):
+DVC shows the same comparison too (to compare with MLflow):
 
 ```bash
 uv run dvc exp show --no-pager --only-changed --md --drop '^data/|^models/|^src/|Created'
@@ -382,22 +380,22 @@ uv run dvc exp show --no-pager --only-changed --md --drop '^data/|^models/|^src/
 | └── 220ab5c [bared-bout] | 0.7493    | 0.7033 | 0.01      |
 ```
 
-تفاوت دو ابزار: DVC آزمایش را به **commit و پارامتر** وصل می‌کند و فایل‌ها را بازتولید می‌کند. MLflow همه‌ی اجراها را در یک **UI** با نمودار، artifact و مدل نشان می‌دهد. نام آزمایش DVC (مثل `blind-sign`) در MLflow ثبت نمی‌شود؛ run را از روی param و زمان پیدا می‌کنید.
+The difference between the two tools: DVC ties an experiment to a **commit and parameters** and reproduces the files. MLflow shows all the runs in one **UI** with charts, artifacts and models. The DVC experiment name (like `blind-sign`) is not logged in MLflow; you find the run from its param and its time.
 
-### مقایسه در UI
+### Compare in the UI
 
-۱. در مرورگر به آدرس `http://localhost:5050` بروید و بخش **Model training** را باز کنید؛ سپس experiment با نام `churn` را پیدا کنید.
-2. چهار run را با چک‌باکس تیک بزنید و دکمه‌ی **Compare** (کنار Rename و Delete) را بزنید.
-3. در صفحه‌ی مقایسه param‌ها و metricها کنار هم می‌آیند؛ `train.C`، `roc_auc` و `f1` را بخوانید.
-4. به فهرست run‌ها برگردید و با آیکون نمودار (دومین آیکون بالای فهرست) نمودار run‌ها را ببینید. از منوی **Columns** می‌توانید param و metric را به جدول فهرست اضافه کنید.
+1. In the browser, go to `http://localhost:5050` and open the **Model training** section; then find the experiment named `churn`.
+2. Tick the four runs with the checkboxes and click the **Compare** button (next to Rename and Delete).
+3. On the comparison page the params and metrics are side by side; read `train.C`, `roc_auc` and `f1`.
+4. Go back to the list of runs and use the chart icon (the second icon above the list) to see the chart of the runs. From the **Columns** menu you can add params and metrics to the list table.
 
-سه چیز را بخوانید:
+Read three things:
 
-- <bdi dir="rtl">`roc_auc` برای `train.C` از ۰٫۰۱ تا ۱۰ تقریباً ثابت است (۰٫۷۴۸۹ تا ۰٫۷۴۹۳).</bdi>
-- بهترین `f1` مال `C=0.01` است (۰٫۷۰۳۳) و بدترین مال `C=10` (۰٫۶۹۸۷)؛ تفاوت‌ها کوچک‌اند.
-- هر چهار run روی یک داده و یک split ثبت شده‌اند: `data_md5` یکی است. در Tags همین را مقایسه کنید.
+- `roc_auc` is almost constant for `train.C` from 0.01 to 10 (0.7489 to 0.7493).
+- The best `f1` belongs to `C=0.01` (0.7033) and the worst to `C=10` (0.6987); the differences are small.
+- All four runs were logged on the same data and the same split: `data_md5` is the same. Compare this in Tags.
 
-### اگر آزمایشی را تکرار کنید
+### If you repeat an experiment
 
 ```bash
 uv run dvc exp run -S train.C=0.01
@@ -408,48 +406,48 @@ Stage 'train' is cached - skipping run, checking out outputs
 Stage 'evaluate' is cached - skipping run, checking out outputs
 ```
 
-<bdi dir="rtl">DVC نتیجه‌ی همین ترکیب را در run-cache دارد و کد را اجرا نمی‌کند؛ پس **run تازه‌ای در MLflow نمی‌آید**. اگر عمداً run تکراری می‌خواهید:</bdi>
+DVC has the result of this same combination in its run-cache and does not run the code; so **no new run appears in MLflow**. If you want a duplicate run on purpose:
 
 ```bash
 uv run dvc exp run -S train.C=0.01 --force
 ```
 
-و برای ثبت دوباره‌ی همان وضعیت پوشه‌ی کار، بدون اجرای مرحله‌های دیگر:
+And to log the same state of the working folder again, without running the other stages:
 
 ```bash
 uv run dvc repro --force --single-item evaluate
 ```
 
-بعد از هر کدام `git restore params.yaml dvc.lock metrics.json && uv run dvc checkout` بزنید.
+After either of them, run `git restore params.yaml dvc.lock metrics.json && uv run dvc checkout`.
 
-## گام ۵ — commit، Pull Request و بررسی (۱۵ دقیقه)
+## Step 5 — Commit, Pull Request and check (15 min)
 
-پوشه‌ی کار باید تمیز باشد (آزمایش‌ها فقط در DVC مانده‌اند):
+The working folder must be clean (the experiments stay only inside DVC):
 
 ```bash
 git status --short
 ```
 
-انتظار: هیچ خروجی. حالا وضعیت remote و push:
+Expected: no output. Now the state of the remote, and the push:
 
 ```bash
 uv run dvc status --cloud
 ```
 
-انتظار: `Cache and remote 'storage' are in sync.` (این جلسه خروجی تازه‌ای برای `dvc push` نداریم.)
+Expected: `Cache and remote 'storage' are in sync.` (This session has no new output for `dvc push`.)
 
 ```bash
 git push -u origin feature/mlflow-tracking
 ```
 
-در Gitea Pull Request بسازید و در توضیح بنویسید:
+In Gitea, create a Pull Request and write this in the description:
 
 ```
 evaluate logs params, metrics, tags, metrics.json and the model to MLflow (experiment churn).
 4 runs: train.C 0.01/0.1/1/10, roc_auc 0.7489-0.7493, f1 0.6987-0.7033.
 ```
 
-بازبینی و Merge کنید، بعد:
+Review and merge it, then run:
 
 ```bash
 git switch main && git pull
@@ -467,17 +465,17 @@ git push origin v0.4.0
 uv run dvc repro
 ```
 
-انتظار: همه‌ی مرحله‌ها `didn't change, skipping`.
+Expected: all stages say `didn't change, skipping`.
 
 ---
 
-## بررسی پایان کار
+## Definition of Done
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s06
 ```
 
-انتظار:
+Expected:
 
 ```
 [PASS] MLflow server answers at http://localhost:5050
@@ -490,27 +488,25 @@ uv run dvc repro
 s06: 6/6 checks passed
 ```
 
-نشانی سرور را می‌توان عوض کرد: `MLFLOW_TRACKING_URI=http://... ~/mlops-lab/scripts/verify.sh s06`. خروجی را همراه با تکلیف برای مدرس بفرستید. تکلیف در [HOMEWORK.md](HOMEWORK.md) است.
+You can change the server address: `MLFLOW_TRACKING_URI=http://... ~/mlops-lab/scripts/verify.sh s06`. Send the output to the instructor together with your homework. The homework is in [HOMEWORK.md](HOMEWORK.md).
 
-## عیب‌یابی
+## Troubleshooting
 
-| نشانه | علت | راه‌حل |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| `MLflow server not reachable at http://localhost:5050 (ConnectionError).` و بعد `exited with 1` | سرور MLflow خاموش است | `cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow`، بعد `curl -s http://localhost:5050/health` |
-| `Invalid Host header - possible DNS rebinding attack detected` | نشانی یا پورت غیر از `localhost:5050` (مثلاً نام دیگر یا پورت عوض‌شده)؛ سرور فقط میزبان‌های فهرست `--allowed-hosts` را می‌پذیرد | از `http://localhost:5050` استفاده کنید؛ برای نشانی دیگر آن را به `--allowed-hosts` در `compose/docker-compose.yml` اضافه و `docker compose up -d mlflow` کنید |
-| `load_model` یا `download_artifacts` بدون هیچ خطا آویزان می‌شود (دقیقه‌ها) | سرور برای دانلود، نشانی امضاشده‌ی `http://seaweedfs:8333/...` می‌دهد که از لپ‌تاپ شما قابل دسترسی نیست | `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false` در `.env` و دوباره `set -a; source .env; set +a` |
-| UI صفحه‌ی Overview/Traces (GenAI) نشان می‌دهد و run‌ها دیده نمی‌شوند | UI نسخه‌ی 3.16 با حالت GenAI شروع می‌کند | بالای نوار کناری روی **Model training** کلیک کنید |
-| `dvc repro` یا `dvc exp run` موفق شد ولی run تازه‌ای در MLflow نیست | مرحله‌ی `evaluate` اجرا نشد: `didn't change, skipping` یا `is cached - skipping run` | پارامتر را عوض کنید، یا `uv run dvc repro --force --single-item evaluate` |
-| فایل `mlflow.db` در پوشه‌ی پروژه پیدا شد | دستور MLflow (مثلاً `uv run mlflow runs list`) بدون `MLFLOW_TRACKING_URI` اجرا شد و روی یک پایگاه محلی نوشت | `set -a; source .env; set +a`؛ فایل را پاک کنید؛ خط `mlflow.db` در `.gitignore` هست |
-| `uv run mlflow runs list` فهرست خالی می‌دهد | همان علت بالا | `source .env` و دوباره با `--experiment-id 1` |
-| بعد از `docker compose down -v` همه‌ی run‌ها و artifactها رفتند | گزینه‌ی `-v` volumeها (SQLite و داده‌ی SeaweedFS) را پاک می‌کند | برای خاموش کردن فقط `docker compose down` بزنید؛ برای شروع تازه بعد از `down -v` سطل‌ها را دوباره بسازید و `dvc push` کنید |
-| `An error occurred (NoSuchBucket) ... The specified bucket does not exist` در `aws s3 ls s3://mlflow/` | سطل `mlflow` ساخته نشده یا volume پاک شده | `uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 mb s3://mlflow` |
-| `Could not connect to the endpoint URL` برای `aws` یا `dvc` | SeaweedFS خاموش است یا `S3_ENDPOINT_URL` در شل نیست | `docker compose ps`، `source .env` |
-| `ruff` یا آزمون خطای import `mlflow` می‌دهد | `uv add mlflow==3.17.2` اجرا نشده یا محیط قدیمی است | `uv add mlflow==3.17.2` و `uv sync` |
-| `pytest` خیلی کند است (۳۰ ثانیه) | ثبت مدل (`log_model`) و ساخت فایل‌های `conda.yaml`/`requirements.txt` | عادی است |
-| هشدار `Hint: Inferred schema contains integer column(s)` | ستون‌های عددی صحیح در signature؛ فقط راهنمایی MLflow برای مقادیر خالی است | بی‌خطر؛ نادیده بگیرید |
-| `verify.sh s06` در بند «latest run has metrics.json and a model» رد می‌شود | آخرین run کامل نیست (مثلاً قطع شده) یا سطل `mlflow` پاک شده | `uv run dvc repro --force --single-item evaluate` تا run کامل تازه ساخته شود |
+| `MLflow server not reachable at http://localhost:5050 (ConnectionError).` and then `exited with 1` | The MLflow server is stopped | `cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow`, then `curl -s http://localhost:5050/health` |
+| `Invalid Host header - possible DNS rebinding attack detected` | The address or port is not `localhost:5050` (for example another name, or a changed port); the server accepts only the hosts in the `--allowed-hosts` list | Use `http://localhost:5050`; for another address, add it to `--allowed-hosts` in `compose/docker-compose.yml` and run `docker compose up -d mlflow` |
+| `load_model` or `download_artifacts` hangs with no error (for minutes) | For downloads, the server gives a signed address `http://seaweedfs:8333/...` that your laptop cannot reach | Set `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false` in `.env` and run `set -a; source .env; set +a` again |
+| The UI shows the Overview/Traces (GenAI) page and you cannot see the runs | The 3.16 UI starts in GenAI mode | Click **Model training** at the top of the sidebar |
+| `dvc repro` or `dvc exp run` succeeded but there is no new run in MLflow | The `evaluate` stage did not run: `didn't change, skipping` or `is cached - skipping run` | Change a parameter, or use `uv run dvc repro --force --single-item evaluate` |
+| A file `mlflow.db` appeared in the project folder | An MLflow command (for example `uv run mlflow runs list`) ran without `MLFLOW_TRACKING_URI` and wrote to a local database | `set -a; source .env; set +a`; delete the file; the line `mlflow.db` is in `.gitignore` |
+| `uv run mlflow runs list` gives an empty list | The same cause as above | `source .env` and run again with `--experiment-id 1` |
+| After `docker compose down -v` all the runs and artifacts are gone | The option `-v` deletes the volumes (SQLite and the SeaweedFS data) | To stop, use only `docker compose down`; for a fresh start after `down -v`, create the buckets again and run `dvc push` |
+| `An error occurred (NoSuchBucket) ... The specified bucket does not exist` in `aws s3 ls s3://mlflow/` | The bucket `mlflow` was not created, or the volume was deleted | `uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 mb s3://mlflow` |
+| `Could not connect to the endpoint URL` for `aws` or `dvc` | SeaweedFS is stopped, or `S3_ENDPOINT_URL` is not in the shell | `docker compose ps`, `source .env` |
+| `ruff` or a test gives an `import mlflow` error | `uv add mlflow==3.17.2` was not run, or the environment is old | `uv add mlflow==3.17.2` and `uv sync` |
+| `pytest` is very slow (30 seconds) | Logging the model (`log_model`) and creating the `conda.yaml`/`requirements.txt` files | This is normal |
+| The warning `Hint: Inferred schema contains integer column(s)` | Integer columns in the signature; it is only an MLflow hint about missing values | Harmless; ignore it |
+| `verify.sh s06` fails at the item "latest run has metrics.json and a model" | The latest run is not complete (for example it was interrupted), or the bucket `mlflow` was deleted | `uv run dvc repro --force --single-item evaluate` to create a fresh, complete run |
 
-برای جلسه‌ی بعد پروژه را روی `main` و سالم نگه دارید و run‌ها را پاک نکنید (`docker compose down -v` نزنید).
-
-</div>
+For the next session, keep the project healthy and on `main`, and do not delete the runs (do not run `docker compose down -v`).

@@ -1,103 +1,99 @@
-<div dir="rtl">
+# Production Readiness Checklist (100 points)
 
-# چک‌لیست آمادگی Production (۱۰۰ امتیاز)
-
-این چک‌لیست می‌گوید پروژه‌ی Churn شما چقدر به «سرویسی که می‌شود به آن تکیه کرد» نزدیک است. ۳۴ آیتم دارد، هر آیتم به یک جلسه‌ی دوره وصل است، و هر آیتم را با **یک دستور** می‌شود سنجید. اسکریپت `scripts/readiness_check.sh` همین دستورها را خودکار اجرا می‌کند و امتیاز می‌دهد:
+This checklist tells you how close your Churn project is to "a service you can rely on". It has 34 items, each item is tied to a session of the course, and each item can be measured with **one command**. The script `scripts/readiness_check.sh` runs these same commands automatically and gives a score:
 
 ```bash
 cd ~/work/churn-clean && scripts/readiness_check.sh
 ```
 
-## قواعد امتیاز
+## Scoring rules
 
-| نتیجه | معنی |
+| Result | Meaning |
 |---|---|
-| `PASS` | آیتم کامل برقرار است؛ همه‌ی امتیازش را می‌گیرید |
-| `FAIL` | برقرار نیست؛ صفر امتیاز. زیر آن خط «چطور درست کنم» چاپ می‌شود |
-| `SKIP` | سنجیده نشد (مثلاً رمز Gitea ندادید یا `QUICK=1` زدید). امتیاز ندارد و جدا در پایان گزارش می‌آید |
+| `PASS` | The item fully holds; you get all its points |
+| `FAIL` | It does not hold; zero points. Under it a "how to fix it" line is printed |
+| `SKIP` | Not measured (for example you did not give the Gitea password or you set `QUICK=1`). It gives no points and appears separately at the end of the report |
 
-نمره‌ی کل و معنی آن:
+The total score and what it means:
 
-| امتیاز | وضعیت |
+| Score | Status |
 |---|---|
-| ۹۰ تا ۱۰۰ | آماده‌ی production کوچک (mini) |
-| ۸۰ تا ۸۹ | آماده‌ی Demo؛ باقی آیتم‌ها را وقتی توانستید درست کنید |
-| ۶۰ تا ۷۹ | تقریباً؛ پیش از Demo آیتم‌های قرمز را درست کنید |
-| زیر ۶۰ | هنوز نه؛ از آیتم‌های پرامتیاز شروع کنید |
+| 90 to 100 | Ready as a small (mini) production |
+| 80 to 89 | Ready for the Demo; fix the remaining items when you can |
+| 60 to 79 | Almost; fix the red items before the Demo |
+| Below 60 | Not yet; start with the high-point items |
 
-اسکریپت هرگز چیزی را عوض نمی‌کند (فقط می‌خواند) و سؤال نمی‌پرسد. آدرس‌ها را از متغیرهای محیطی می‌گیرد (پیش‌فرض‌ها مقدار کلاس‌اند): `SERVICE_URL`، `PROM_URL`، `GRAFANA_URL`، `REGISTRY_URL`، `KCTX`، `NS`، `RELEASE`، `IMAGE`، `TAG`. برای آیتم CI نام کاربری و رمز Gitea را با `GITEA_USER` و `GITEA_PASSWORD` بدهید؛ بدون آن آن آیتم `SKIP` می‌شود. با `QUICK=1` دو آیتم کند (pytest و Trivy) رد می‌شوند.
+The script never changes anything (it only reads) and never asks questions. It takes the addresses from environment variables (the defaults are the class values): `SERVICE_URL`, `PROM_URL`, `GRAFANA_URL`, `REGISTRY_URL`, `KCTX`, `NS`, `RELEASE`, `IMAGE`, `TAG`. For the CI item give the Gitea user name and password with `GITEA_USER` and `GITEA_PASSWORD`; without them that item is `SKIP`ped. With `QUICK=1` the two slow items (pytest and Trivy) are skipped.
 
-## A. بازتولیدپذیری (۲۰ امتیاز)
+## A. Reproducibility (20 points)
 
-| کد | امتیاز | جلسه | چه چیزی باید برقرار باشد | بررسی دستی |
+| Code | Points | Session | What must hold | Manual check |
 |---|---|---|---|---|
-| R1 | ۳ | ۱ و ۲ | `uv.lock` در Git است و همه‌ی وابستگی‌ها با `==` قفل شده‌اند | `grep -c '==' pyproject.toml` |
-| R2 | ۳ | ۳ | `.env` در Git نیست، `.env.example` هست، رمز S3 در هیچ فایل و commit نیست | `git ls-files .env .env.example` |
-| R3 | ۲ | ۲ | `ruff check` و `ruff format --check` تمیز | `make lint` |
-| R4 | ۴ | ۲ و ۵ و ۸ | pytest: حداقل ۲۰ تست سبز و هیچ شکستی | `make test` |
-| R5 | ۳ | ۴ | داده فقط pointer DVC است، remote از نوع S3، tagهای `data-v1` و `data-v2` | `uv run dvc remote list && git tag -l 'data-v*'` |
-| R6 | ۳ | ۵ | `dvc.yaml` سه stage دارد، `dvc.lock` در Git است، `dvc status` تمیز | `uv run dvc status` |
-| R7 | ۲ | ۲ | حداقل ۵ tag نسخه (`v0.x.0`) و همه روی origin | `git ls-remote --tags origin 'v*'` |
+| R1 | 3 | 1 and 2 | `uv.lock` is in Git and all dependencies are pinned with `==` | `grep -c '==' pyproject.toml` |
+| R2 | 3 | 3 | `.env` is not in Git, `.env.example` is, and the S3 secret is in no file or commit | `git ls-files .env .env.example` |
+| R3 | 2 | 2 | `ruff check` and `ruff format --check` are clean | `make lint` |
+| R4 | 4 | 2, 5 and 8 | pytest: at least 20 green tests and no failures | `make test` |
+| R5 | 3 | 4 | The data is only a DVC pointer, the remote is of type S3, and the tags `data-v1` and `data-v2` exist | `uv run dvc remote list && git tag -l 'data-v*'` |
+| R6 | 3 | 5 | `dvc.yaml` has three stages, `dvc.lock` is in Git, and `dvc status` is clean | `uv run dvc status` |
+| R7 | 2 | 2 | At least 5 version tags (`v0.x.0`) and all of them on origin | `git ls-remote --tags origin 'v*'` |
 
-## B. چرخه‌ی عمر مدل (۱۲ امتیاز)
+## B. Model life cycle (12 points)
 
-| کد | امتیاز | جلسه | چه چیزی باید برقرار باشد | بررسی دستی |
+| Code | Points | Session | What must hold | Manual check |
 |---|---|---|---|---|
-| M1 | ۴ | ۶ | MLflow جواب می‌دهد و experiment شماره‌ی ۱ حداقل یک run دارد | `curl -s $MLFLOW_TRACKING_URI/health && make runs` |
-| M2 | ۴ | ۷ | مدل ثبت‌شده‌ی `churn` alias به نام `@champion` دارد | `make models` |
-| M3 | ۴ | ۷ | نسخه‌ی champion برچسب `gate=passed` و `data_md5` دارد (دروازه عبور داده و داده‌ی آن مشخص است) | `make models` (ستون gate) |
+| M1 | 4 | 6 | MLflow answers and experiment number 1 has at least one run | `curl -s $MLFLOW_TRACKING_URI/health && make runs` |
+| M2 | 4 | 7 | The registered model `churn` has an alias named `@champion` | `make models` |
+| M3 | 4 | 7 | The champion version has the tags `gate=passed` and `data_md5` (it passed the gate and its data is known) | `make models` (the gate column) |
 
-## C. سرویس و image (۱۸ امتیاز)
+## C. Service and image (18 points)
 
-| کد | امتیاز | جلسه | چه چیزی باید برقرار باشد | بررسی دستی |
+| Code | Points | Session | What must hold | Manual check |
 |---|---|---|---|---|
-| S1 | ۴ | ۸ | سرویس: `/ready` جواب می‌دهد، `/predict` معتبر جواب می‌دهد، ورودی بد `422` می‌گیرد | `curl -i http://churn.localhost:8080/ready` |
-| S2 | ۲ | ۸ و ۱۳ | `/metrics` شمارنده‌ی `http_requests_total` را نشان می‌دهد | `curl -s http://churn.localhost:8080/metrics \| grep http_requests_total` |
-| S3 | ۳ | ۹ | Dockerfile: دو مرحله، `USER` غیر root، `HEALTHCHECK` | `grep -E '^(FROM\|USER\|HEALTHCHECK)' Dockerfile` |
-| S4 | ۱ | ۹ | `.dockerignore` فایل `.env` و پوشه‌ی `.git` را کنار می‌گذارد | `cat .dockerignore` |
-| S5 | ۴ | ۹ | Trivy: هیچ آسیب‌پذیری HIGH یا CRITICAL قابل‌رفع در image نیست | `make scan TAG=1.0.0` |
-| S6 | ۲ | ۹ | registry محلی tag دارد | `curl -s localhost:5001/v2/churn-api/tags/list` |
-| S7 | ۲ | ۸ | `tests/test_api.py` حداقل ۳ تست دارد | `grep -c '^def test_' tests/test_api.py` |
+| S1 | 4 | 8 | The service: `/ready` answers, a valid `/predict` answers, and bad input gets `422` | `curl -i http://churn.localhost:8080/ready` |
+| S2 | 2 | 8 and 13 | `/metrics` shows the counter `http_requests_total` | `curl -s http://churn.localhost:8080/metrics \| grep http_requests_total` |
+| S3 | 3 | 9 | Dockerfile: two stages, a non-root `USER`, a `HEALTHCHECK` | `grep -E '^(FROM\|USER\|HEALTHCHECK)' Dockerfile` |
+| S4 | 1 | 9 | `.dockerignore` leaves out the `.env` file and the `.git` folder | `cat .dockerignore` |
+| S5 | 4 | 9 | Trivy: no fixable HIGH or CRITICAL vulnerability in the image | `make scan TAG=1.0.0` |
+| S6 | 2 | 9 | The local registry has a tag | `curl -s localhost:5001/v2/churn-api/tags/list` |
+| S7 | 2 | 8 | `tests/test_api.py` has at least 3 tests | `grep -c '^def test_' tests/test_api.py` |
 
-## D. استقرار (۲۰ امتیاز)
+## D. Deployment (20 points)
 
-| کد | امتیاز | جلسه | چه چیزی باید برقرار باشد | بررسی دستی |
+| Code | Points | Session | What must hold | Manual check |
 |---|---|---|---|---|
-| D1 | ۲ | ۱۰ | playbook و inventory Ansible در Git هستند و `--syntax-check` را رد می‌کنند | `cd deploy && uv run ansible-playbook --syntax-check deploy.yml` |
-| D2 | ۴ | ۱۱ و ۱۲ | chart (برای dev و prod) این‌ها را می‌سازد: `readinessProbe`، `livenessProbe`، `resources` با requests و limits | `helm template x chart/churn-api -f chart/churn-api/values-prod.yaml \| grep -E 'Probe\|limits\|requests'` |
-| D3 | ۱ | ۱۲ | `helm lint` با values-dev و values-prod | `helm lint chart/churn-api -f chart/churn-api/values-prod.yaml` |
-| D4 | ۲ | ۱۲ | `values-prod.yaml`: حداقل ۲ replica و مدل **قفل‌شده** (`models:/churn/N`، نه `@champion`) | `grep -E 'replicaCount\|modelUri' chart/churn-api/values-prod.yaml` |
-| D5 | ۴ | ۱۱ و ۱۲ | release Helm در namespace مقصد `deployed` است و همه‌ی replicaها ready | `make helm-status` |
-| D6 | ۴ | ۱۲ | Traefik بر اساس host مسیر می‌دهد: `churn.localhost` برابر ۲۰۰ و `other.localhost` برابر ۴۰۴ | `curl -s -o /dev/null -w '%{http_code}\n' http://other.localhost:8080/ready` |
-| D7 | ۳ | ۱۰ و ۱۲ | Makefile هدف‌های بازگشت دارد (`rollback`، `helm-rollback`) | `grep -E '^(rollback\|helm-rollback):' Makefile` |
+| D1 | 2 | 10 | The Ansible playbook and inventory are in Git and pass `--syntax-check` | `cd deploy && uv run ansible-playbook --syntax-check deploy.yml` |
+| D2 | 4 | 11 and 12 | The chart (for dev and prod) produces: `readinessProbe`, `livenessProbe`, `resources` with requests and limits | `helm template x chart/churn-api -f chart/churn-api/values-prod.yaml \| grep -E 'Probe\|limits\|requests'` |
+| D3 | 1 | 12 | `helm lint` passes with values-dev and values-prod | `helm lint chart/churn-api -f chart/churn-api/values-prod.yaml` |
+| D4 | 2 | 12 | `values-prod.yaml`: at least 2 replicas and a **pinned** model (`models:/churn/N`, not `@champion`) | `grep -E 'replicaCount\|modelUri' chart/churn-api/values-prod.yaml` |
+| D5 | 4 | 11 and 12 | The Helm release in the target namespace is `deployed` and all replicas are ready | `make helm-status` |
+| D6 | 4 | 12 | Traefik routes by host: `churn.localhost` gives 200 and `other.localhost` gives 404 | `curl -s -o /dev/null -w '%{http_code}\n' http://other.localhost:8080/ready` |
+| D7 | 3 | 10 and 12 | The Makefile has rollback targets (`rollback`, `helm-rollback`) | `grep -E '^(rollback\|helm-rollback):' Makefile` |
 
-## E. خودکارسازی و پایش (۱۴ امتیاز)
+## E. Automation and monitoring (14 points)
 
-| کد | امتیاز | جلسه | چه چیزی باید برقرار باشد | بررسی دستی |
+| Code | Points | Session | What must hold | Manual check |
 |---|---|---|---|---|
-| O1 | ۳ | ۱۳ | سه workflow (`ci`، `ml-ci`، `retrain`)؛ `ci` سه مرحله‌ی lint و test و scan دارد؛ هیچ `uses:` نیست | `ls .gitea/workflows && grep -c 'uses:' .gitea/workflows/*.yaml` |
-| O2 | ۳ | ۱۳ | در Gitea یک اجرای `ci` روی `main` موفق بوده است | Gitea، Actions |
-| O3 | ۳ | ۱۳ | Prometheus سرویس را scrape می‌کند (target برابر `up`) و rule به نام `ChurnApiDown` بار شده | `make mon-status` |
-| O4 | ۲ | ۱۳ | داشبورد «Churn API: RED metrics» در Grafana هست | `http://localhost:3001` |
-| O5 | ۳ | ۱۳ | Evidently قفل شده و `reports/drift-v1-v2.html` ساخته شده | `make drift` |
+| O1 | 3 | 13 | Three workflows (`ci`, `ml-ci`, `retrain`); `ci` has the three stages lint, test and scan; there is no `uses:` | `ls .gitea/workflows && grep -c 'uses:' .gitea/workflows/*.yaml` |
+| O2 | 3 | 13 | In Gitea, a `ci` run on `main` succeeded | Gitea, Actions |
+| O3 | 3 | 13 | Prometheus scrapes the service (target is `up`) and the rule named `ChurnApiDown` is loaded | `make mon-status` |
+| O4 | 2 | 13 | The dashboard "Churn API: RED metrics" exists in Grafana | `http://localhost:3001` |
+| O5 | 3 | 13 | Evidently is pinned and `reports/drift-v1-v2.html` was created | `make drift` |
 
-## F. مستندات و تحویل (۱۶ امتیاز)
+## F. Documentation and delivery (16 points)
 
-| کد | امتیاز | جلسه | چه چیزی باید برقرار باشد | بررسی دستی |
+| Code | Points | Session | What must hold | Manual check |
 |---|---|---|---|---|
-| X1 | ۴ | ۱۴ | `README.md`: حداقل ۲۰ خط، بخش Quick start و Architecture، بدون `TODO` و `<FILL` | `grep -n 'FILL' README.md` |
-| X2 | ۵ | ۱۴ | `RUNBOOK.md`: بخش‌های Start و Stop و Restart و Logs و Rollback و Health، با دستور، بدون `<FILL` | `grep -n '^## ' RUNBOOK.md` |
-| X3 | ۳ | ۱۴ | `DEMO.md`: حداقل ۵ بخش زمان‌دار (مثل `0:30`)، بدون `<FILL` | `grep -n '^## ' DEMO.md` |
-| X4 | ۲ | ۱۴ | روی `main` هستید و فایل ردیابی‌شده‌ای تغییر نکرده | `git status` |
-| X5 | ۲ | ۱۴ | tag `v1.0.0` هم محلی هم روی origin | `git ls-remote --tags origin v1.0.0` |
+| X1 | 4 | 14 | `README.md`: at least 20 lines, a Quick start section and an Architecture section, no `TODO` and no `<FILL` | `grep -n 'FILL' README.md` |
+| X2 | 5 | 14 | `RUNBOOK.md`: the sections Start, Stop, Restart, Logs, Rollback and Health, with commands, no `<FILL` | `grep -n '^## ' RUNBOOK.md` |
+| X3 | 3 | 14 | `DEMO.md`: at least 5 timed sections (like `0:30`), no `<FILL` | `grep -n '^## ' DEMO.md` |
+| X4 | 2 | 14 | You are on `main` and no tracked file has changed | `git status` |
+| X5 | 2 | 14 | The tag `v1.0.0` both local and on origin | `git ls-remote --tags origin v1.0.0` |
 
-## چطور از آن استفاده کنیم
+## How to use it
 
-۱. ابتدا اسکریپت را اجرا کنید و **آیتم‌های قرمز را به ترتیب امتیاز** بخوانید.
-۲. آیتم‌های سند (X1 تا X3) سریع‌ترین امتیاز را می‌دهند: ۱۲ امتیاز با سه فایل.
-۳. هر چه درست کردید، دوباره اسکریپت را بزنید (`make readiness`). امتیاز نهایی را در `README.md` و `DEMO.md` بنویسید.
-۴. صادق باشید: امتیاز را با حذف آیتم بالا نبرید. اگر آیتمی برای پروژه‌ی شما معنی ندارد، در Demo بگویید چرا و امتیاز را همان بگذارید.
+1. First run the script and read the **red items in order of points**.
+2. The document items (X1 to X3) give the fastest points: 12 points with three files.
+3. Every time you fix something, run the script again (`make readiness`). Write the final score in `README.md` and `DEMO.md`.
+4. Be honest: do not raise the score by deleting an item. If an item has no meaning for your project, say why in the Demo and leave the score as it is.
 
-یادآوری: ۱۰۰ امتیاز یعنی «برای یک mini production آماده است»، نه «برای production واقعی». نبودن Alertmanager، autoscaling، canary، backup و امنیت شبکه عمداً در این چک‌لیست نیست؛ آن‌ها موضوع دوره‌ی دوم‌اند.
-
-</div>
+A reminder: 100 points means "ready as a mini production", not "ready for real production". The lack of Alertmanager, autoscaling, canary, backup and network security is deliberately not in this checklist; they are the subject of the second course.

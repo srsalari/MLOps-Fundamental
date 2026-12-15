@@ -1,61 +1,59 @@
-<div dir="rtl">
+# Session 8 Code Walkthrough
 
-# توضیح کد جلسه‌ی ۸
+In Session 7 we made one model `@champion`. In this session we turn that model into a **web service (REST API)** with FastAPI. Any other program (a website, a mobile app, and so on) can send the details of one customer over HTTP and get the churn probability back.
 
-در جلسه‌ی ۷ مدلی را `@champion` کردیم. در این جلسه آن مدل را به یک **سرویس وب (REST API)** با FastAPI تبدیل می‌کنیم. هر برنامه‌ی دیگری (وب‌سایت، موبایل و ...) می‌تواند مشخصات یک مشتری را با HTTP بفرستد و احتمال churn را در جواب بگیرد.
+The files of this session:
 
-فایل‌های این جلسه:
+- `churn/api.py`: the API itself. This is the most important and most complex file of the course.
+- `scripts/check_contract.py`: compares the API input with the signature of the `@champion` model.
+- `tests/test_api.py`: eleven tests that run without a server.
+- The `examples/` folder: three example JSON inputs (not code, so it is not explained here).
+- `Makefile`: the new targets `contract` and `serve`.
 
-- فایل `churn/api.py`: خود API. مهم‌ترین و پیچیده‌ترین فایل دوره است.
-- فایل `scripts/check_contract.py`: مقایسه‌ی ورودی API با signature مدل `@champion`.
-- فایل `tests/test_api.py`: یازده تست که بدون سرور اجرا می‌شوند.
-- پوشه‌ی `examples/`: سه نمونه‌ی ورودی JSON (فایل کد نیست و این‌جا توضیح داده نمی‌شود).
-- فایل `Makefile`: هدف‌های تازه‌ی `contract` و `serve`.
+How it connects to other sessions: to connect to MLflow, `api.py` uses `churn/registry.py` (Session 7), namely `connect` and `check_download_setting`. In later sessions this same code goes into a Docker image and then onto Kubernetes.
 
-ارتباط با جلسه‌ها: `api.py` برای اتصال به MLflow از `churn/registry.py` (جلسه‌ی ۷) استفاده می‌کند، یعنی `connect` و `check_download_setting`. در جلسه‌های بعد همین کد داخل image داکر و بعد روی Kubernetes می‌رود.
-
-کامنت‌ها و docstringهای داخل کد عمداً انگلیسی هستند، چون ویرایشگرهای کد متن را چپ‌به‌راست نشان می‌دهند. شرح فارسی همه‌چیز در همین فایل است.
+The comments inside the files are short; this file explains everything in more detail.
 
 ---
 
-## نقشه‌ی کلی: یک درخواست `/predict` چه مسیری می‌رود
+## The big picture: the path of one `/predict` request
 
 ```text
-کلاینت --JSON--> middleware (زمان‌سنجی + لاگ)
-                    -> pydantic (Customer): ورودی بد؟ -> 422 و پایان
-                    -> predict(): مدل لودشده در app.state
-                    -> Prediction (JSON) + شمارنده و histogram
+client --JSON--> middleware (timing + log)
+                    -> pydantic (Customer): bad input? -> 422 and stop
+                    -> predict(): the loaded model in app.state
+                    -> Prediction (JSON) + counter and histogram
 ```
 
-مدل **فقط یک بار** هنگام روشن شدن سرور (در `lifespan`) لود می‌شود، نه برای هر درخواست.
+The model is loaded **only once**, when the server starts (in `lifespan`), not for every request.
 
 ---
 
-## فایل `churn/api.py`
+## File `churn/api.py`
 
-**کار فایل:** مدل `@champion` را از Registry لود می‌کند و با endpointهای زیر سرو می‌کند:
+**What the file does:** It loads the `@champion` model from the Registry and serves it with these endpoints:
 
-| آدرس | کار |
+| Address | Purpose |
 |---|---|
-| `GET /health` | زنده بودن پروسه (liveness) |
-| `GET /ready` | آماده بودن مدل (readiness)، با کد ۵۰۳ اگر مدل لود نشده باشد |
-| `GET /model-info` | نسخه و `run_id` مدلی که الان سرو می‌شود |
-| `POST /predict` | ورودی یک مشتری (JSON)، خروجی احتمال churn |
-| `GET /metrics` | متریک‌های Prometheus |
-| `GET /docs` | مستندات تعاملی که FastAPI خودکار می‌سازد |
+| `GET /health` | Is the process alive (liveness) |
+| `GET /ready` | Is the model ready (readiness), with code 503 if the model is not loaded |
+| `GET /model-info` | The version and `run_id` of the model that is being served now |
+| `POST /predict` | The input is one customer (JSON), the output is the churn probability |
+| `GET /metrics` | Prometheus metrics |
+| `GET /docs` | The interactive documentation that FastAPI builds automatically |
 
-**اجرا** (با سرور MLflow روشن و متغیرهای `.env` لودشده):
+**How to run** (with the MLflow server running and the `.env` variables loaded):
 
 ```bash
 set -a; source .env; set +a
 make serve
 ```
 
-دستور `make serve` همان `uv run uvicorn churn.api:app --host 127.0.0.1 --port 8000` است.
+The command `make serve` is the same as `uv run uvicorn churn.api:app --host 127.0.0.1 --port 8000`.
 
-**ورودی و خروجی:** ورودی درخواست‌های HTTP و مدل `@champion` است. خروجی پاسخ JSON، لاگ‌های JSON روی stderr و متریک‌ها در `/metrics` است.
+**Input and output:** The input is HTTP requests and the `@champion` model. The output is JSON answers, JSON logs on stderr, and metrics at `/metrics`.
 
-### تنظیمات از متغیر محیطی
+### Settings from environment variables
 
 ```python
 # Config comes from environment variables with defaults, so the same code runs on the
@@ -64,9 +62,9 @@ MODEL_URI = os.environ.get("MODEL_URI", "models:/churn@champion")
 THRESHOLD = float(os.environ.get("PREDICT_THRESHOLD", "0.5"))  # env values are always str
 ```
 
-تنظیمات از متغیر محیطی می‌آید و مقدار پیش‌فرض دارد. به این ترتیب همین کد روی لپ‌تاپ، در Docker و در Kubernetes بدون ویرایش فایل اجرا می‌شود (روش 12-factor). مقدار متغیرهای محیطی همیشه رشته است، پس `THRESHOLD` را با `float` تبدیل می‌کنیم.
+The settings come from environment variables and have default values. This way the same code runs on a laptop, in Docker and in Kubernetes without editing the file (the 12-factor method). The values of environment variables are always strings, so we convert `THRESHOLD` with `float`.
 
-### متریک‌های Prometheus: Counter و Histogram
+### Prometheus metrics: Counter and Histogram
 
 ```python
 # Prometheus metrics live at module level: they must be created ONCE per process.
@@ -76,14 +74,14 @@ PREDICTIONS = Counter("churn_predictions_total", "Predictions served", ["churn"]
 LATENCY = Histogram("churn_predict_seconds", "Time spent in model.predict_proba")
 ```
 
-دو نوع متریک داریم:
+We have two kinds of metrics:
 
-- نوع `Counter` فقط بالا می‌رود (هیچ‌وقت کم نمی‌شود). برچسب `churn` با مقدار `"true"` یا `"false"` آن را به دو سری جدا تقسیم می‌کند، پس می‌توانیم بپرسیم «چند پیش‌بینی churn داشتیم و چند پیش‌بینی ماندگار».
-- نوع `Histogram` می‌شمارد چند مشاهده در هر بازه‌ی زمانی (bucket) افتاد. با آن درخواست‌های کند را می‌بینید، مثلاً «۹۵ درصد پیش‌بینی‌ها زیر ۵ میلی‌ثانیه بود».
+- A `Counter` only goes up (it never goes down). The label `churn` with the value `"true"` or `"false"` splits it into two separate series, so we can ask "how many churn predictions did we have and how many stay predictions".
+- A `Histogram` counts how many observations fell into each time range (bucket). With it you can see slow requests, for example "95 percent of predictions took less than 5 milliseconds".
 
-چرا در سطح ماژول؟ هر متریک باید در هر پروسه **فقط یک بار** ساخته شود. اگر داخل تابع ساخته شود، ساخت دوباره با خطای «Duplicated timeseries» تمام می‌شود. در جلسه‌های مانیتورینگ Prometheus همین دو متریک را جمع می‌کند و Grafana نشان می‌دهد.
+Why at module level? Each metric must be created **only once** per process. If it is created inside a function, creating it a second time ends with the error "Duplicated timeseries". In the monitoring sessions Prometheus collects these two metrics and Grafana shows them.
 
-### لاگ JSON
+### JSON log
 
 ```python
 class JsonFormatter(logging.Formatter):
@@ -95,7 +93,7 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(entry)
 ```
 
-چرا JSON؟ لاگ متنی را فقط آدم می‌خواند. ابزارهایی مثل Loki یا Elasticsearch لاگ JSON را فیلد به فیلد می‌فهمند و می‌شود مثلاً همه‌ی درخواست‌های `status=500` را جست‌وجو کرد. `Formatter` در Python تعیین می‌کند هر رکورد لاگ چطور به متن تبدیل شود. فیلدهای اضافه را با `extra={"fields": {...}}` می‌فرستیم و `getattr(..., {})` برای لاگ‌هایی است که فیلد اضافه ندارند.
+Why JSON? Only a person can read a text log. Tools such as Loki or Elasticsearch understand JSON logs field by field, so you can, for example, search for all requests with `status=500`. A `Formatter` in Python decides how each log record is turned into text. We send extra fields with `extra={"fields": {...}}`, and `getattr(..., {})` is for logs that have no extra fields.
 
 ```python
 log = logging.getLogger("churn.api")
@@ -106,9 +104,9 @@ log.setLevel(logging.INFO)  # INFO and above (INFO, WARNING, ERROR) are printed
 log.propagate = False  # do not also send records to the root logger (no duplicate lines)
 ```
 
-یک logger نام‌دار می‌سازیم، یک handler (خروجی stderr) با فرمت JSON به آن می‌دهیم و `propagate = False` می‌گذاریم تا هر خط دوبار (یک بار JSON و یک بار متن معمولی) چاپ نشود. به همین دلیل در `Makefile` گزینه‌ی `--no-access-log` را برای uvicorn گذاشته‌ایم.
+We create a named logger, give it a handler (output to stderr) with the JSON format, and set `propagate = False` so that each line is not printed twice (once as JSON and once as normal text). For the same reason we put the `--no-access-log` option for uvicorn in the `Makefile`.
 
-### کلاس `Customer`: قرارداد ورودی و `extra="forbid"`
+### Class `Customer`: the input contract and `extra="forbid"`
 
 ```python
 class Customer(BaseModel):
@@ -126,17 +124,17 @@ class Customer(BaseModel):
     support_calls: int = Field(ge=0, le=50)  # int: 1.5 is rejected (the signature says long)
 ```
 
-این کلاس شکل درخواست `/predict` را تعریف می‌کند. pydantic هر JSON ورودی را با آن مقایسه می‌کند. اگر فیلدی کم باشد، اضافه باشد، نوعش غلط باشد یا عددش خارج از بازه باشد، خطای ۴۲۲ (Unprocessable Entity) می‌گیرید و **مدل اصلاً صدا زده نمی‌شود**. یعنی داده‌ی بد هرگز به مدل نمی‌رسد.
+This class defines the shape of the `/predict` request. pydantic compares every incoming JSON with it. If a field is missing, extra, of the wrong type, or has a number out of range, you get a 422 error (Unprocessable Entity) and **the model is not called at all**. That means bad data never reaches the model.
 
-نکته‌های مهم:
+Important points:
 
-- گزینه‌ی `extra="forbid"`: فیلد ناشناخته (مثلاً `discount`) خطا است. بدون این گزینه pydantic آن را بی‌صدا نادیده می‌گرفت و کلاینت فکر می‌کرد تخفیف در پیش‌بینی اثر دارد.
-- قید `Field(ge=0, le=120)`: بازه‌ی منطقی. `ge` یعنی بزرگ‌تر یا مساوی و `le` یعنی کوچک‌تر یا مساوی. `gt` یعنی اکیداً بزرگ‌تر.
-- نوع `Literal[...]`: فقط همین رشته‌های دقیق پذیرفته می‌شوند (مجموعه‌ی بسته‌ی دسته‌ها). `weekly` برای `contract` رد می‌شود.
-- فیلد `support_calls: int`: مقدار `1.5` رد می‌شود، چون signature مدل نوع این ستون را `long` (عدد صحیح) می‌گوید.
-- گزینه‌ی `json_schema_extra`: نمونه‌ی `EXAMPLE` را در صفحه‌ی `/docs` می‌گذارد تا دکمه‌ی «Try it out» از قبل پر باشد.
+- The option `extra="forbid"`: an unknown field (for example `discount`) is an error. Without this option pydantic would silently ignore it, and the client would think the discount affects the prediction.
+- The constraint `Field(ge=0, le=120)`: a sensible range. `ge` means greater than or equal, and `le` means less than or equal. `gt` means strictly greater.
+- The type `Literal[...]`: only these exact strings are accepted (a closed set of categories). `weekly` is rejected for `contract`.
+- The field `support_calls: int`: the value `1.5` is rejected, because the model signature says the type of this column is `long` (an integer).
+- The option `json_schema_extra`: puts the `EXAMPLE` sample on the `/docs` page, so that the "Try it out" button is pre-filled.
 
-### کلاس `Prediction`
+### Class `Prediction`
 
 ```python
 class Prediction(BaseModel):
@@ -146,9 +144,9 @@ class Prediction(BaseModel):
     model_version: str
 ```
 
-شکل پاسخ `/predict`: احتمال، تصمیم بله یا نه، آستانه‌ی استفاده‌شده و نسخه‌ی مدل. نسخه‌ی مدل در جواب می‌آید تا اگر بعداً `@champion` عوض شد، بتوان فهمید هر پیش‌بینی را کدام نسخه داده است.
+The shape of the `/predict` answer: the probability, the yes-or-no decision, the threshold that was used, and the model version. The model version is in the answer so that, if `@champion` changes later, you can tell which version gave each prediction.
 
-### تابع `contract_mismatches`
+### Function `contract_mismatches`
 
 ```python
 SIGNATURE_TYPES = {"double": float, "float": float, "long": int, "integer": int, "string": str}
@@ -174,15 +172,15 @@ SIGNATURE_TYPES = {"double": float, "float": float, "long": int, "integer": int,
     return problems
 ```
 
-مفهوم signature مدل فهرست ستون‌ها و نوع هر ستون است. این تابع `Customer` را با آن مقایسه می‌کند و سه نوع ناسازگاری پیدا می‌کند:
+The model signature is the list of columns and the type of each column. This function compares `Customer` with it and finds three kinds of mismatch:
 
-1. ستونی در مدل هست ولی در `Customer` نیست (`missing field`).
-2. نوع فیلد با نوع ستون فرق دارد، مثلاً `int` در مقابل `double`.
-3. فیلدی در `Customer` هست که مدل نمی‌شناسد (`extra field`).
+1. A column exists in the model but not in `Customer` (`missing field`).
+2. The type of a field differs from the type of the column, for example `int` against `double`.
+3. A field exists in `Customer` that the model does not know (`extra field`).
 
-ترفند الگوریتم: فیلدهای `Customer` را در یک dict می‌ریزد و هر ستون signature را که دید با `pop` از dict بیرون می‌کشد. آنچه آخر کار در dict می‌ماند، فیلد اضافه است. خروجی فهرست مشکل‌ها است و فهرست خالی یعنی API و مدل هم‌نظرند. چون این تابع MLflow را صدا نمی‌زند، تستش آسان است.
+The trick of the algorithm: it puts the `Customer` fields in a dict, and every time it sees a signature column it pulls it out of the dict with `pop`. What is left in the dict at the end is the extra fields. The output is a list of problems, and an empty list means the API and the model agree. Because this function does not call MLflow, it is easy to test.
 
-### تابع `load_registered_model`: حل یک‌باره‌ی alias
+### Function `load_registered_model`: resolving the alias once
 
 ```python
     check_download_setting()  # without this env variable load_model would hang forever
@@ -199,23 +197,23 @@ SIGNATURE_TYPES = {"double": float, "float": float, "long": int, "integer": int,
     return model, {"uri": uri, "name": name, "version": str(mv.version), "run_id": mv.run_id}
 ```
 
-چرا alias را یک بار «حل» می‌کنیم؟ alias یک برچسب متحرک است. اگر مستقیم `models:/churn@champion` را لود کنیم و همان لحظه کسی `promote` بزند، ممکن است بخشی از کار با نسخه‌ی قدیمی و بخشی با نسخه‌ی جدید انجام شود. پس اول می‌پرسیم alias الان به کدام شماره‌ی نسخه اشاره می‌کند و بعد **همان شماره** را لود می‌کنیم (`models:/churn/3`). شماره‌ی نسخه را هم برای `/model-info` و لاگ نگه می‌داریم.
+Why do we "resolve" the alias once? An alias is a movable label. If we load `models:/churn@champion` directly and someone runs `promote` at that same moment, part of the work could be done with the old version and part with the new one. So we first ask which version number the alias points to now, and then we load **that same number** (`models:/churn/3`). We also keep the version number for `/model-info` and the log.
 
-دو شکل آدرس پشتیبانی می‌شود: `models:/churn@champion` (با alias) و `models:/churn/3` (با شماره‌ی نسخه).
+Two address forms are supported: `models:/churn@champion` (with an alias) and `models:/churn/3` (with a version number).
 
-خط اول، `check_download_setting()`، همان نگهبان جلسه‌ی ۷ است. بدون متغیر `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false`، دانلود مدل از لپ‌تاپ بدون هیچ خطایی برای همیشه گیر می‌کند. نگهبان یا `connect` در صورت مشکل `SystemExit` پرتاب می‌کنند؛ این نکته در بخش `lifespan` مهم می‌شود.
+The first line, `check_download_setting()`, is the same guard from Session 7. Without the variable `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false`, the model download from a laptop hangs forever without any error. If there is a problem, the guard or `connect` raises `SystemExit`; this point becomes important in the `lifespan` section.
 
-خروجی تابع یک tuple است: خود مدل (sklearn Pipeline) و یک dict با `uri`، `name`، `version` و `run_id`.
+The function returns a tuple: the model itself (a sklearn Pipeline) and a dict with `uri`, `name`, `version` and `run_id`.
 
-### تابع `create_app(loader)`: ترفند تست
+### Function `create_app(loader)`: the testing trick
 
 ```python
 def create_app(loader: Callable = load_registered_model) -> FastAPI:
 ```
 
-چرا همه‌چیز داخل یک تابع است و `loader` پارامتر دارد؟ **برای تست.** در تست‌ها به جای `load_registered_model` (که به MLflow وصل می‌شود) یک تابع کوچک می‌دهیم که مدل محلی برمی‌گرداند. بقیه‌ی کد دقیقاً همان چیزی است که در production اجرا می‌شود. به این الگو می‌گویند «تزریق وابستگی» (dependency injection) ساده.
+Why is everything inside one function and why does it take a `loader` parameter? **For testing.** In the tests, instead of `load_registered_model` (which connects to MLflow) we give a small function that returns a local model. The rest of the code is exactly what runs in production. This pattern is called simple "dependency injection".
 
-سطر آخر فایل یک `app` با loader واقعی می‌سازد که uvicorn آن را اجرا می‌کند:
+The last line of the file creates an `app` with the real loader, which uvicorn runs:
 
 ```python
 # The real app that `uvicorn churn.api:app` imports. Importing does NOT load the model:
@@ -223,9 +221,9 @@ def create_app(loader: Callable = load_registered_model) -> FastAPI:
 app = create_app()
 ```
 
-با import کردن فایل مدل را لود نمی‌کند؛ لود در `lifespan` و هنگام روشن شدن سرور انجام می‌شود. به همین دلیل تست‌ها می‌توانند فایل را import کنند بدون اینکه به MLflow وصل شوند.
+Importing the file does not load the model; loading happens in `lifespan`, when the server starts. For this reason the tests can import the file without connecting to MLflow.
 
-#### `lifespan`: لود مدل هنگام شروع و چرا `SystemExit` گرفته می‌شود
+#### `lifespan`: loading the model at startup, and why `SystemExit` is caught
 
 ```python
     @asynccontextmanager
@@ -248,25 +246,25 @@ app = create_app()
         yield  # the server runs (and serves requests) while we are suspended here
 ```
 
-مفهوم `lifespan` کدی است که هنگام روشن و خاموش شدن سرور اجرا می‌شود. هرچه قبل از `yield` باشد یک بار هنگام شروع اجرا می‌شود (اینجا لود مدل). هرچه بعد از آن باشد هنگام خاموش شدن (اینجا چیزی نداریم). مدل را در `app.state` می‌گذاریم تا همه‌ی endpointها به آن دسترسی داشته باشند و برای هر درخواست دوباره لود نشود، چون لود چند ثانیه طول می‌کشد.
+`lifespan` is code that runs when the server starts and stops. Whatever comes before `yield` runs once at startup (here, loading the model). Whatever comes after it runs at shutdown (here, nothing). We put the model in `app.state` so that all the endpoints can reach it and it is not loaded again for every request, because loading takes a few seconds.
 
-مراحل:
+The steps:
 
-1. اول وضعیت «آماده نیست» را می‌گذاریم: `model = None`. تا مدل لود نشود، `/ready` جواب ۵۰۳ می‌دهد.
-2. زمان شروع را می‌گیریم تا مدت لود را لاگ کنیم.
-3. تابع `loader(MODEL_URI)` را صدا می‌زنیم. اگر موفق بود، مدل و اطلاعاتش جای مقدارهای اولیه می‌نشینند و لاگ `model_loaded` با مدت لود نوشته می‌شود (بلوک `else`).
-4. اگر شکست خورد، لاگ `model_load_failed` با متن خطا نوشته می‌شود.
+1. First we set the "not ready" state: `model = None`. Until the model is loaded, `/ready` answers 503.
+2. We take the start time so we can log the load duration.
+3. We call `loader(MODEL_URI)`. If it succeeds, the model and its information replace the initial values, and the `model_loaded` log is written with the load duration (the `else` block).
+4. If it fails, the `model_load_failed` log is written with the error text.
 
-**چرا `SystemExit` را صریح می‌گیریم؟** این یک نکته‌ی ظریف و مهم است:
+**Why do we catch `SystemExit` explicitly?** This is a subtle and important point:
 
-- کلاس `SystemExit` زیرکلاس `Exception` **نیست** (زیرکلاس `BaseException` است). پس `except Exception` آن را نمی‌گیرد.
-- ولی `check_download_setting()` و `connect()` (از جلسه‌ی ۷) در صورت مشکل دقیقاً `SystemExit` پرتاب می‌کنند. دلیلش این بود که در اسکریپت، پیام تمیز بدون traceback می‌خواستیم.
-- اگر این استثنا گرفته نشود، کل سرور می‌میرد. در Kubernetes، پروسه‌ای که می‌میرد دوباره راه‌اندازی می‌شود و دوباره می‌میرد (crash loop) و شما فقط می‌بینید pod مدام restart می‌شود.
-- با گرفتن آن، سرویس **زنده می‌ماند ولی آماده نیست**: `/health` جواب ۲۰۰ می‌دهد، `/ready` و `/predict` جواب ۵۰۳. علت در لاگ JSON نوشته شده است.
+- The class `SystemExit` is **not** a subclass of `Exception` (it is a subclass of `BaseException`). So `except Exception` does not catch it.
+- But `check_download_setting()` and `connect()` (from Session 7) raise exactly `SystemExit` when there is a problem. The reason was that in a script we wanted a clean message without a traceback.
+- If this exception is not caught, the whole server dies. In Kubernetes, a process that dies is started again and dies again (a crash loop), and all you see is that the pod keeps restarting.
+- By catching it, the service **stays alive but is not ready**: `/health` answers 200, and `/ready` and `/predict` answer 503. The cause is written in the JSON log.
 
-در آزمایش واقعی جلسه: وقتی سرور MLflow خاموش بود و API را بالا آوردیم، `/ready` برابر ۵۰۳ شد. بعد از روشن کردن MLflow هم `/ready` **همچنان ۵۰۳ ماند**، چون مدل فقط هنگام شروع لود می‌شود. باید API را restart کرد. این نکته در جلسه‌ی Kubernetes دوباره می‌آید: readiness probe ترافیک را از این نسخه دور نگه می‌دارد و restart یا rollout مدل را لود می‌کند.
+In the real experiment of this session: when the MLflow server was down and we started the API, `/ready` was 503. After we started MLflow, `/ready` **was still 503**, because the model is loaded only at startup. You must restart the API. This point comes back in the Kubernetes session: the readiness probe keeps traffic away from this version, and a restart or rollout loads the model.
 
-#### ثبت `Instrumentator` و `/metrics`
+#### Registering the `Instrumentator` and `/metrics`
 
 ```python
     app = FastAPI(title="Churn inference API", version="0.6.0", lifespan=lifespan)
@@ -275,9 +273,9 @@ app = create_app()
     Instrumentator().instrument(app).expose(app, include_in_schema=False)
 ```
 
-ابزار `Instrumentator` آدرس `/metrics` را اضافه می‌کند. این آدرس هم متریک‌های آماده‌ی HTTP (مثل `http_requests_total`) را دارد و هم `PREDICTIONS` و `LATENCY` خودمان را، چون در registry پیش‌فرض Prometheus ثبت شده‌اند. گزینه‌ی `include_in_schema=False` آن را از صفحه‌ی `/docs` پنهان می‌کند.
+The `Instrumentator` tool adds the `/metrics` address. This address has the ready-made HTTP metrics (such as `http_requests_total`) and also our own `PREDICTIONS` and `LATENCY`, because they are registered in the default Prometheus registry. The option `include_in_schema=False` hides it from the `/docs` page.
 
-#### middleware به نام `access_log`
+#### Middleware `access_log`
 
 ```python
     @app.middleware("http")
@@ -290,9 +288,9 @@ app = create_app()
         return response
 ```
 
-مفهوم middleware کدی است که دور هر درخواست اجرا می‌شود: قبل از endpoint، خود endpoint (`call_next`) و بعد از آن. این‌جا فقط زمان را اندازه می‌گیریم و بعد از آماده شدن پاسخ، یک خط لاگ می‌نویسیم (متد، مسیر، status و میلی‌ثانیه). **بدنه‌ی درخواست را عمداً لاگ نمی‌کنیم**، چون ممکن است داده‌ی شخصی مشتری باشد.
+A middleware is code that runs around every request: before the endpoint, the endpoint itself (`call_next`), and after it. Here we only measure the time and, after the response is ready, write one log line (method, path, status and milliseconds). **We deliberately do not log the request body**, because it may contain a customer's personal data.
 
-#### endpointهای `/health` و `/ready`: liveness در برابر readiness
+#### Endpoints `/health` and `/ready`: liveness versus readiness
 
 ```python
     @app.get("/health")
@@ -307,16 +305,16 @@ app = create_app()
         return {"status": "ready", "model_version": request.app.state.info["version"]}
 ```
 
-این دو endpoint ظاهراً شبیه‌اند ولی دو سؤال متفاوت جواب می‌دهند، و تفاوتشان یکی از سؤال‌های مهم کلاس است:
+These two endpoints look similar but answer two different questions, and the difference is one of the important questions of the class:
 
-- **سلامت پروسه (liveness، آدرس `/health`):** «آیا پروسه زنده است؟» عمداً به مدل وابسته نیست. اگر جواب ندهد، Kubernetes پروسه را **restart** می‌کند. اگر به مدل وابسته بود، خرابی موقت MLflow باعث restart بی‌پایان می‌شد.
-- **آمادگی (readiness، آدرس `/ready`):** «آیا آماده‌ام درخواست بگیرم؟» فقط وقتی مدل لود شده ۲۰۰ می‌دهد. وگرنه ۵۰۳ می‌دهد و Kubernetes ترافیک را به این نسخه **نمی‌فرستد** (ولی restart هم نمی‌کند).
+- **Process health (liveness, address `/health`):** "Is the process alive?" It deliberately does not depend on the model. If it does not answer, Kubernetes **restarts** the process. If it depended on the model, a temporary MLflow failure would cause endless restarts.
+- **Readiness (address `/ready`):** "Am I ready to take requests?" It answers 200 only when the model is loaded. Otherwise it answers 503 and Kubernetes **does not send** traffic to this version (but does not restart it either).
 
-قاعده‌ی ساده: liveness برای تصمیم «بکشمش؟» است و readiness برای تصمیم «ترافیک بدهم؟».
+A simple rule: liveness is for the decision "should I kill it?" and readiness is for the decision "should I send traffic?".
 
-شیء `request.app.state` همان شیئی است که `lifespan` هنگام شروع پر کرد.
+The object `request.app.state` is the same object that `lifespan` filled at startup.
 
-#### endpoint به نام `/model-info`
+#### Endpoint `/model-info`
 
 ```python
     @app.get("/model-info")
@@ -324,9 +322,9 @@ app = create_app()
         return {**request.app.state.info, "threshold": THRESHOLD}
 ```
 
-نشان می‌دهد کدام مدل سرو می‌شود: `uri`، `name`، `version`، `run_id` و آستانه‌ی تصمیم. بعد از `promote` و restart، این آدرس نسخه‌ی جدید را نشان می‌دهد.
+It shows which model is being served: `uri`, `name`, `version`, `run_id` and the decision threshold. After `promote` and a restart, this address shows the new version.
 
-#### endpoint به نام `/predict`
+#### Endpoint `/predict`
 
 ```python
     @app.post("/predict")
@@ -347,31 +345,31 @@ app = create_app()
         log.info("prediction", extra={"fields": {"version": info["version"], "proba": proba}})
 ```
 
-پارامتر `customer: Customer` یعنی FastAPI خودش JSON بدنه را می‌خواند و با pydantic چک می‌کند. اگر غلط باشد، این تابع **اصلاً اجرا نمی‌شود** (کد ۴۲۲). خروجی هم با `Prediction` چک و به JSON تبدیل می‌شود.
+The parameter `customer: Customer` means FastAPI reads the JSON body itself and checks it with pydantic. If it is wrong, this function **does not run at all** (code 422). The output is also checked with `Prediction` and turned into JSON.
 
-مراحل داخل تابع:
+The steps inside the function:
 
-1. اگر مدل لود نشده، ۵۰۳ (دفاع دوم، علاوه بر `/ready`).
-2. مدل جدول می‌خواهد، پس مشتری را به یک `DataFrame` با یک ردیف تبدیل می‌کنیم.
-3. عبارت `LATENCY.time()` مدت اجرای بلوک را در histogram ثبت می‌کند.
-4. تابع `predict_proba` دو ستون برمی‌گرداند و `[0, 1]` یعنی ردیف اول، ستون احتمال churn.
-5. تصمیم: احتمال **اکیداً بزرگ‌تر** از آستانه یعنی churn. اگر دقیقاً مساوی باشد، «churn نیست». همین قانون در `evaluate.py` هم هست.
-6. شمارنده‌ی `PREDICTIONS` یکی زیاد می‌شود. مقدار برچسب باید رشته باشد، پس `True` به `"true"` تبدیل می‌شود.
-7. لاگ فقط نسخه و احتمال را می‌نویسد، نه مشخصات مشتری (حریم خصوصی).
+1. If the model is not loaded, 503 (a second line of defense, besides `/ready`).
+2. The model wants a table, so we turn the customer into a `DataFrame` with one row.
+3. The expression `LATENCY.time()` records how long the block took in the histogram.
+4. The function `predict_proba` returns two columns, and `[0, 1]` means the first row, the churn probability column.
+5. The decision: a probability **strictly greater** than the threshold means churn. If it is exactly equal, it is "not churn". The same rule is in `evaluate.py`.
+6. The `PREDICTIONS` counter goes up by one. The label value must be a string, so `True` is turned into `"true"`.
+7. The log writes only the version and the probability, not the customer's details (privacy).
 
 ---
 
-## فایل `scripts/check_contract.py`
+## File `scripts/check_contract.py`
 
-**کار فایل:** یک «بازرسی» پیش از deploy است. آیا فیلدهای `Customer` (چیزی که API از کاربر می‌پذیرد) دقیقاً با ستون‌هایی که مدل `@champion` موقع آموزش دیده (signature) یکی است؟ اگر کسی ویژگی جدیدی به مدل اضافه کند ولی API را عوض نکند، این اسکریپت قبل از deploy خطا می‌دهد.
+**What the file does:** It is an "inspection" before deployment. Are the `Customer` fields (what the API accepts from the user) exactly the same as the columns the `@champion` model saw in training (the signature)? If someone adds a new feature to the model but does not change the API, this script gives an error before deployment.
 
-**اجرا** (با سرور MLflow روشن):
+**How to run** (with the MLflow server running):
 
 ```bash
 make contract
 ```
 
-**ورودی و خروجی:** ورودی signature مدل `@champion` است. خروجی فهرست ستون‌ها و نوع‌ها روی صفحه است و در پایان یا `contract OK` یا فهرست `MISMATCH` با exit code برابر ۱. فایلی نوشته نمی‌شود.
+**Input and output:** The input is the signature of the `@champion` model. The output is a list of columns and types on the screen, and at the end either `contract OK` or a list of `MISMATCH` lines with exit code 1. No file is written.
 
 ```python
 # connect() sets the tracking URI as a side effect; we do not need the client it returns.
@@ -382,7 +380,7 @@ signature = mlflow.models.get_model_info(MODEL_URI).signature
 inputs = signature.inputs.to_dict()
 ```
 
-فقط metadata مدل (signature) خوانده می‌شود و فایل‌های مدل دانلود **نمی‌شوند**؛ به همین دلیل این اسکریپت سریع است و نیازی به متغیر `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD` ندارد. از `connect()` فقط برای اثر جانبی‌اش (تنظیم آدرس سرور) استفاده می‌کنیم.
+Only the model metadata (the signature) is read, and the model files are **not** downloaded; that is why this script is fast and does not need the variable `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD`. We use `connect()` only for its side effect (setting the server address).
 
 ```python
 for col in inputs:
@@ -396,23 +394,23 @@ if problems:
 print(f"contract OK: Customer matches the signature of {MODEL_URI}")
 ```
 
-منطق مقایسه در تابع `contract_mismatches` در `churn/api.py` است؛ این اسکریپت فقط آن را صدا می‌زند و نتیجه را زیبا چاپ می‌کند. اگر مشکلی باشد، `SystemExit` با یک رشته پیام را روی stderr می‌نویسد و با کد ۱ خارج می‌شود تا `make` و CI شکست را بفهمند.
+The comparison logic is in the function `contract_mismatches` in `churn/api.py`; this script only calls it and prints the result nicely. If there is a problem, `SystemExit` with a string message writes it to stderr and exits with code 1, so that `make` and CI notice the failure.
 
 ---
 
-## فایل `tests/test_api.py`
+## File `tests/test_api.py`
 
-**کار فایل:** یازده تست برای API که با یک مدل کوچک محلی کار می‌کنند و به MLflow، Docker یا شبکه نیاز ندارند.
+**What the file does:** Eleven tests for the API that work with a small local model and need no MLflow, Docker or network.
 
-**اجرا:**
+**How to run:**
 
 ```bash
 make test
 ```
 
-ترفند اصلی: `create_app(loader=...)` اجازه می‌دهد به جای لود از MLflow، یک مدل محلی بدهیم. `TestClient` هم بدون روشن کردن سرور واقعی (uvicorn) درخواست HTTP را شبیه‌سازی می‌کند.
+The main trick: `create_app(loader=...)` lets us give a local model instead of loading from MLflow. And `TestClient` simulates an HTTP request without starting a real server (uvicorn).
 
-### داده‌های ثابت تست
+### Fixed test data
 
 ```python
 CUSTOMER = {
@@ -425,9 +423,9 @@ CUSTOMER = {
 }
 ```
 
-یک درخواست معتبر، هم‌شکل `Customer`. تست‌های خطا یک فیلد این dict را خراب می‌کنند. ثابت `SIGNATURE` هم همان چیزی است که MLflow به‌عنوان signature مدل گزارش می‌کند (نام ستون و نوع MLflow).
+A valid request, in the same shape as `Customer`. The error tests spoil one field of this dict. The constant `SIGNATURE` is what MLflow reports as the model signature (the column name and the MLflow type).
 
-### fixtureهای `model` و `client`
+### Fixtures `model` and `client`
 
 ```python
 @pytest.fixture(scope="module")
@@ -437,7 +435,7 @@ def model():
     return build_model(X, C=0.1, max_iter=200).fit(X, train["churn"])
 ```
 
-گزینه‌ی `scope="module"` یعنی pytest این fixture را فقط یک بار اجرا می‌کند و نتیجه را بین همه‌ی تست‌های این فایل به اشتراک می‌گذارد. آموزش دادن در هر تست وقت تلف می‌کرد.
+The option `scope="module"` means pytest runs this fixture only once and shares the result between all the tests in this file. Training in every test would waste time.
 
 ```python
 @pytest.fixture
@@ -449,9 +447,9 @@ def client(model):
         yield c
 ```
 
-اینجا ترفند `create_app(loader)` را در عمل می‌بینید. `loader` یک `lambda` است که Registry واقعی را نادیده می‌گیرد و مدل محلی را با نسخه‌ی ساختگی `"7"` برمی‌گرداند. نسخه‌ی ۷ را عمداً انتخاب کرده‌ایم تا در assertionها به‌راحتی شناخته شود. هر تست یک app تازه می‌گیرد تا state بین تست‌ها قاطی نشود. نکته: بدون `with`، مرحله‌ی startup (`lifespan`) اجرا نمی‌شود و مدل لود نمی‌شود.
+Here you see the `create_app(loader)` trick in action. The `loader` is a `lambda` that ignores the real Registry and returns the local model with the fake version `"7"`. We chose version 7 on purpose so that it is easy to recognize in the assertions. Every test gets a fresh app so that state does not mix between tests. Note: without `with`, the startup step (`lifespan`) does not run and the model is not loaded.
 
-### تست‌های health، ready و predict
+### Tests for health, ready and predict
 
 ```python
 def test_health_and_ready(client):
@@ -459,7 +457,7 @@ def test_health_and_ready(client):
     assert client.get("/ready").json() == {"status": "ready", "model_version": "7"}
 ```
 
-هر دو endpoint سلامت وقتی مدل لود شده ۲۰۰ می‌دهند و نسخه‌ی مدل در `/ready` دیده می‌شود.
+Both health endpoints answer 200 when the model is loaded, and the model version is visible in `/ready`.
 
 ```python
     r = client.post("/predict", json=CUSTOMER)
@@ -471,9 +469,9 @@ def test_health_and_ready(client):
     assert body["model_version"] == "7"
 ```
 
-جواب `/predict` باید احتمال بین ۰ و ۱ باشد، تصمیم هماهنگ با آستانه داشته باشد و نسخه‌ی مدل را برگرداند.
+The `/predict` answer must have a probability between 0 and 1, a decision that agrees with the threshold, and it must return the model version.
 
-### تست ورودی بد با `parametrize`
+### The bad-input test with `parametrize`
 
 ```python
 # parametrize runs the test below once per item: 4 bad inputs, 4 separate test results.
@@ -490,7 +488,7 @@ def test_bad_input_is_rejected_with_422(client, change):
     assert client.post("/predict", json={**CUSTOMER, **change}).status_code == 422
 ```
 
-دکوراتور `parametrize` همین تست را برای هر عضو فهرست یک بار اجرا می‌کند: چهار ورودی بد و چهار نتیجه‌ی جدا. هر مورد یکی از سازوکارهای `Customer` را آزمایش می‌کند: دسته‌ی ناشناخته (`Literal`)، نوع غلط (`int`)، خارج از بازه (`ge`) و فیلد اضافه (`extra="forbid"`). عبارت `{**CUSTOMER, **change}` یک کپی از مشتری درست است که فقط یک فیلد در آن خراب شده (کلیدهای `change` مقدارهای قبلی را بازنویسی می‌کنند).
+The `parametrize` decorator runs the same test once for each item in the list: four bad inputs and four separate results. Each case tests one of the mechanisms of `Customer`: an unknown category (`Literal`), a wrong type (`int`), out of range (`ge`) and an extra field (`extra="forbid"`). The expression `{**CUSTOMER, **change}` is a copy of the valid customer with only one field spoiled (the keys of `change` overwrite the earlier values).
 
 ```python
     body = {k: v for k, v in CUSTOMER.items() if k != "contract"}
@@ -500,9 +498,9 @@ def test_bad_input_is_rejected_with_422(client, change):
     assert r.json()["detail"][0]["loc"] == ["body", "contract"]
 ```
 
-نبودن یک فیلد هم ۴۲۲ می‌دهد و خطا دقیقاً می‌گوید کدام فیلد کم است (`loc` یعنی «محل خطا»).
+A missing field also gives 422, and the error says exactly which field is missing (`loc` means "location of the error").
 
-### تست «مدل لود نشد»
+### The "model did not load" test
 
 ```python
     def broken(uri):
@@ -514,9 +512,9 @@ def test_bad_input_is_rejected_with_422(client, change):
         assert c.post("/predict", json=CUSTOMER).status_code == 503
 ```
 
-این تست درس `lifespan` را ثابت می‌کند. `loader` ساختگی عمداً `SystemExit` پرتاب می‌کند، چون `connect()` و `check_download_setting()` واقعی هم همین کار را می‌کنند. اگر `lifespan` فقط `Exception` را می‌گرفت، این تست با مرگ کل برنامه شکست می‌خورد. نتیجه‌ی درست: `/health` برابر ۲۰۰ و `/ready` و `/predict` برابر ۵۰۳.
+This test proves the `lifespan` lesson. The fake `loader` deliberately raises `SystemExit`, because the real `connect()` and `check_download_setting()` do the same. If `lifespan` caught only `Exception`, this test would fail with the whole program dying. The correct result: `/health` is 200, and `/ready` and `/predict` are 503.
 
-### تست شمارنده‌ی `/metrics`
+### The `/metrics` counter test
 
 ```python
     def predictions(text):
@@ -530,9 +528,9 @@ def test_bad_input_is_rejected_with_422(client, change):
     assert predictions(text) == before + 1
 ```
 
-هر `/predict` موفق باید شمارنده را دقیقاً یکی زیاد کند. شمارنده‌های Prometheus بین تست‌ها در حافظه‌ی همین پروسه می‌مانند، پس مقدار «قبل» و «بعد» را مقایسه می‌کنیم و عدد مطلق را نه. تابع داخلی `predictions` خطوط متن `/metrics` را جمع می‌زند (برچسب `true` و `false` را با هم).
+Every successful `/predict` must increase the counter by exactly one. Prometheus counters stay in the memory of this process between tests, so we compare the "before" and "after" values and not the absolute number. The inner function `predictions` adds up the lines of the `/metrics` text (the `true` and `false` labels together).
 
-### تست قرارداد
+### The contract test
 
 ```python
     assert contract_mismatches(SIGNATURE) == []
@@ -541,9 +539,9 @@ def test_bad_input_is_rejected_with_422(client, change):
     assert contract_mismatches(wrong) == ["field 'support_calls' is int, signature says double"]
 ```
 
-قرارداد `Customer` با signature درست یکی است، و اگر نوع یک ستون عوض شود (`long` به `double`)، تابع دقیقاً همان مشکل را گزارش می‌کند.
+The `Customer` contract matches the correct signature, and if the type of a column changes (`long` to `double`), the function reports exactly that problem.
 
-### تست لود از Registry
+### The test of loading from the Registry
 
 ```python
     # one loop, two URI styles: by alias and by explicit version number
@@ -554,42 +552,40 @@ def test_bad_input_is_rejected_with_422(client, change):
         assert loaded.predict_proba(test.drop(columns=["churn"]).head(3)).shape == (3, 2)
 ```
 
-این تست یک Registry موقت با SQLite می‌سازد (بدون سرور)، با `register` از جلسه‌ی ۷ یک مدل ثبت می‌کند و بعد `load_registered_model` را با هر دو شکل آدرس صدا می‌زند. هر دو باید همان نسخه‌ی ۱ و همان run را لود کنند. متغیر `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false` را با `monkeypatch.setenv` می‌گذاریم، چون خود تابع آن را چک می‌کند.
+This test creates a temporary Registry with SQLite (no server), registers a model with `register` from Session 7, and then calls `load_registered_model` with both address forms. Both must load the same version 1 and the same run. We set the variable `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false` with `monkeypatch.setenv`, because the function itself checks it.
 
 ---
 
-## فایل `Makefile`
+## File `Makefile`
 
-**کار فایل:** این Makefile شامل هدف‌های جلسه‌های قبل و دو هدف تازه است.
+**What the file does:** This Makefile has the targets of the previous sessions and two new targets.
 
 ```makefile
 PORT ?= 8000
 ```
 
-متغیر `PORT` پورت API است و پیش‌فرضش ۸۰۰۰ است. علامت `?=` یعنی فقط اگر مقدارش قبلاً داده نشده باشد. می‌توانید با `make serve PORT=9000` عوضش کنید.
+The variable `PORT` is the API port, and its default is 8000. The sign `?=` means "only if it has not been given a value before". You can change it with `make serve PORT=9000`.
 
 ```makefile
 contract:
 	uv run python scripts/check_contract.py
 ```
 
-هدف `contract`: ورودی API را با signature مدل `@champion` مقایسه می‌کند.
+Target `contract`: compares the API input with the signature of the `@champion` model.
 
 ```makefile
 serve:
 	uv run uvicorn churn.api:app --host 127.0.0.1 --port $(PORT) --no-access-log
 ```
 
-هدف `serve`: API را با uvicorn روی لوکال‌هاست بالا می‌آورد. عبارت `churn.api:app` یعنی «در ماژول `churn.api` شیء `app` را اجرا کن». گزینه‌ی `--no-access-log` لاگ دسترسی خود uvicorn را خاموش می‌کند، چون API لاگ JSON خودش را دارد (middleware به نام `access_log`). برای اجرا به `@champion` و متغیرهای فایل `.env` نیاز دارید.
+Target `serve`: starts the API with uvicorn on localhost. The expression `churn.api:app` means "in the module `churn.api`, run the object `app`". The option `--no-access-log` turns off uvicorn's own access log, because the API has its own JSON log (the middleware `access_log`). To run it you need `@champion` and the variables of the `.env` file.
 
-جلوی خط‌های دستور باید TAB باشد، نه فاصله.
+The command lines must start with a TAB, not spaces.
 
 ---
 
-## پرسش‌هایی برای فکر کردن
+## Questions to think about
 
-1. اگر `lifespan` فقط `except Exception` داشت و MLflow خاموش بود، در Kubernetes چه اتفاقی می‌افتاد؟ چرا `SystemExit` از این دسته نیست؟
-2. اگر `/health` هم مثل `/ready` به لود شدن مدل وابسته بود، خرابی چند دقیقه‌ای MLflow چه بلایی بر سر سرویس می‌آورد؟
-3. چرا `extra="forbid"` را گذاشته‌ایم؟ اگر کلاینت فیلد `discount` را بفرستد و pydantic بی‌صدا نادیده بگیرد، چه سوءتفاهمی ممکن است پیش بیاید؟
-
-</div>
+1. If `lifespan` had only `except Exception` and MLflow was down, what would happen in Kubernetes? Why is `SystemExit` not in this group?
+2. If `/health` depended on the model being loaded, like `/ready`, what would a few minutes of MLflow downtime do to the service?
+3. Why did we put `extra="forbid"`? If a client sent the field `discount` and pydantic silently ignored it, what misunderstanding could happen?

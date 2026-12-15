@@ -213,6 +213,9 @@ check_port() { # port, description
   if [ -n "$line" ]; then
     owner=${line%%|*}; proj=${line#*|}; proj=${proj%%|*}
     if [ "$proj" = mlops-lab ]; then pass "port $p used by lab container $owner ($d)"
+    # From session 11 the kind registry and the kind node own 5001 and 8080/8443: that is the lab too.
+    elif [ "$owner" = kind-registry ] || [ "$owner" = "${KIND_CLUSTER:-mlops}-control-plane" ]; then
+      pass "port $p used by lab container $owner ($d)"
     else warn "port $p is used by container $owner (not the lab) — stop it or change the lab port"; fi
   else
     prog=""

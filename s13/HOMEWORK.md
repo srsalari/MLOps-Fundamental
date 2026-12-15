@@ -1,75 +1,71 @@
-<div dir="rtl">
+# Session 13 Homework
 
-# تکلیف جلسه‌ی ۱۳
-
-مهلت: پیش از شروع جلسه‌ی ۱۴ (جمع‌بندی و Demo). همه‌ی کارها روی یک شاخه‌ی تازه و با یک Pull Request وارد `main` شوند. بخش‌های ۱ و ۲ لازم‌اند؛ بخش ۳ اختیاری است.
+Deadline: before the start of Session 14 (wrap-up and Demo). All work must go into `main` through a Pull Request from a new branch. Parts 1 and 2 are required; part 3 is optional.
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/homework-13
 ```
 
-مانیتورینگ باید روشن باشد (`make mon-up`) و `@champion` در MLflow وجود داشته باشد. قاعده‌ی کلی: هر عددی که می‌گویید باید با خروجی یک دستور یا یک عکس از صفحه‌ی Prometheus یا Grafana ثابت شود.
+Monitoring must be running (`make mon-up`) and `@champion` must exist in MLflow. General rule: every number you state must be proven by the output of a command or a screenshot of the Prometheus or Grafana page.
 
-## ۱. یک alert ساده تعریف کنید (لازم)
+## 1. Define a simple alert (required)
 
-در جلسه یک alert نمونه دیدید (`ChurnApiDown`: سرویس خاموش است). حالا خودتان یک alert دوم می‌نویسید که **خطای سرویس** را می‌گیرد، یعنی وقتی سرویس روشن است ولی جواب خراب می‌دهد (همان حالتی که `make api-break` می‌ساخت).
+In the session you saw a sample alert (`ChurnApiDown`: the service is down). Now you write a second alert that catches **service errors**, that is, when the service is running but returns bad responses (the state that `make api-break` created).
 
-فایل `monitoring/prometheus/alerts.yml` را باز کنید؛ در انتهای فهرست `rules:` یک rule تازه بگذارید. باید این‌ها را داشته باشد:
+Open the file `monitoring/prometheus/alerts.yml`; at the end of the `rules:` list add a new rule. It must have:
 
-- یک **نام** که معنی را می‌گوید.
-- یک `expr` که نسبت درخواست‌های ۵xx به همه‌ی درخواست‌ها را در یک بازه‌ی کوتاه می‌سنجد و با یک آستانه مقایسه می‌کند. راهنما: همان عبارت پنل «5xx error ratio» داشبورد را ببینید (در `churn-api.json` یا با Edit روی پنل)؛ درخواست‌های `/metrics` را از شمارش بیرون بگذارید.
-- یک `for:` که آلارم‌های کاذب را کم می‌کند.
-- یک `labels.severity` و یک `annotations.summary`.
+- A **name** that says what it means.
+- An `expr` that measures the ratio of 5xx requests to all requests over a short window and compares it with a threshold. Hint: look at the expression of the "5xx error ratio" panel in the dashboard (in `churn-api.json` or with Edit on the panel); leave the `/metrics` requests out of the count.
+- A `for:` that reduces false alarms.
+- A `labels.severity` and an `annotations.summary`.
 
-بعد:
+Then:
 
 ```bash
 curl -X POST http://localhost:9090/-/reload
 ```
 
-و در `http://localhost:9090/alerts` ببینید rule شما هست و سبز است. سپس آن را واقعاً روشن کنید: `make api-break`، بعد `make load RPS=10 DURATION=90` در یک ترمینال دیگر، و صفحه‌ی alerts را تماشا کنید تا `Pending` و بعد `Firing` شود. آخر کار `make api-fix`.
+and on `http://localhost:9090/alerts` check that your rule is there and green. Then really make it fire: `make api-break`, then `make load RPS=10 DURATION=90` in another terminal, and watch the alerts page until it becomes `Pending` and then `Firing`. At the end, run `make api-fix`.
 
-در پوشه‌ی `monitoring/` فایل `ALERTS.md` را بنویسید (حداکثر یک صفحه):
+In the `monitoring/` folder write the file `ALERTS.md` (at most one page):
 
-1. <bdi dir="rtl">alert شما چه می‌پرسد، به زبان ساده.</bdi>
-2. چرا این آستانه و این `for:`؟ اگر آستانه را خیلی کم یا خیلی زیاد بگذارید چه می‌شود؟
-3. عکس یا متن خروجی که نشان می‌دهد `Firing` شد (زمان‌ها را بنویسید: چند ثانیه بعد از خراب کردن).
-4. اگر این alert نیمه‌شب روشن شود، نفر آنکال اول چه چیزی را نگاه می‌کند؟ سه گام. (اشاره: `RUNBOOK.md` جلسه‌ی ۱۰ و دستورهای `make models` و `docker logs`)
+1. What your alert asks, in simple words.
+2. Why this threshold and this `for:`? What happens if you set the threshold too low or too high?
+3. A screenshot or the text output showing it reached `Firing` (write the times: how many seconds after you broke it).
+4. If this alert fires at midnight, what does the first on-call person look at? Three steps. (Hint: the Session 10 `RUNBOOK.md` and the commands `make models` and `docker logs`)
 
-## ۲. Demo جلسه‌ی ۱۴ را آماده کنید (لازم)
+## 2. Prepare the Session 14 Demo (required)
 
-جلسه‌ی ۱۴ هر نفر **۵ دقیقه** پروژه‌اش را نشان می‌دهد. فایل `DEMO.md` را در ریشه‌ی پروژه بنویسید:
+In Session 14 each person shows their project for **5 minutes**. Write the file `DEMO.md` in the project root:
 
-1. **داستان** (۳ تا ۵ جمله): چه مشکلی را حل می‌کند و برای چه کسی؟ (مثلاً «تیم فروش می‌خواهد بداند کدام مشتری‌ها می‌روند».)
-2. **نمودار** معماری با یک تصویر یا یک نمودار متنی: داده، DVC، MLflow، API، Kubernetes، CI، مانیتورینگ و ارتباط‌شان.
-3. **اسکریپت اجرا**: پنج تا هفت دستور به همان ترتیبی که در Demo می‌زنید، با یک جمله‌ی «چه چیزی نشان می‌دهد». هر دستور باید قبلاً در حالتی که همه‌چیز روشن است اجرا شده باشد و خروجی‌اش را بنویسید.
-4. **اگر خراب شد**: برای هر دستور یک راه‌حل سریع یا یک جایگزین (مثلاً عکس صفحه). Demo بدون برنامه‌ی ب شکست می‌خورد.
-5. **زمان‌بندی**: با ساعت یک بار تمرین کنید و زمان کل را بنویسید.
+1. **Story** (3 to 5 sentences): what problem does it solve and for whom? (For example, "The sales team wants to know which customers are leaving.")
+2. **Diagram** of the architecture, as an image or a text diagram: data, DVC, MLflow, API, Kubernetes, CI, monitoring and how they connect.
+3. **Run script**: five to seven commands in the same order you will type them in the Demo, each with one sentence on "what it shows". Each command must have been run before while everything is up, and you write down its output.
+4. **If it breaks**: for each command a quick fix or an alternative (for example a screenshot). A Demo without a plan B fails.
+5. **Timing**: practice once with a clock and write the total time.
 
-یک نکته: ببینید کدام قسمت‌ها بدون اینترنت و با لپ‌تاپ دیگری هم کار می‌کنند. در جلسه‌ی ۱۴ از clone تمیز شروع می‌کنیم.
+A tip: check which parts work without internet and on another laptop. In Session 14 we start from a clean clone.
 
-## ۳. اختیاری: دروازه‌ی کیفیت در CI
+## 3. Optional: a quality gate in CI
 
-یکی از این‌ها را انتخاب کنید:
+Choose one of these:
 
-- <bdi dir="rtl">workflow `ml-ci` را طوری تغییر دهید که اگر `roc_auc` بیش از یک مقدار مشخص نسبت به `main` پایین آمد، **قرمز** شود (نه فقط کامنت). با یک PR که `C` را خیلی بد می‌کند ثابت کنید. چه کسی تعیین می‌کند آستانه چقدر باشد؟</bdi>
-- در داشبورد Grafana یک پنل تازه بسازید (مثلاً تعداد پیش‌بینی‌های `churn=true` به نسبت کل)، با دکمه‌ی Edit، و بعد JSON آن را در `churn-api.json` ذخیره کنید تا بعد از `make mon-down && make mon-up` هم بماند.
-- اسکریپت `drift_report.py` را طوری تغییر دهید که اگر بیش از `۳۰٪` ستون‌ها drift داشتند با کد خروج `1` تمام شود، و بگویید این را در کدام workflow می‌گذاشتید.
+- Change the `ml-ci` workflow so that it turns **red** (not just a comment) if `roc_auc` drops below `main` by more than a chosen amount. Prove it with a PR that makes `C` very bad. Who decides how big the threshold should be?
+- Build a new panel in the Grafana dashboard (for example the number of `churn=true` predictions as a share of all), with the Edit button, and then save its JSON in `churn-api.json` so it stays after `make mon-down && make mon-up`.
+- Change the script `drift_report.py` so that it exits with code `1` if more than `30%` of the columns have drift, and say in which workflow you would put this.
 
-برای هر کدام بنویسید: چه فایلی را عوض کردید، دستورها، و چه دیدید.
+For each one write: which file you changed, the commands, and what you saw.
 
-## تحویل
+## Submit
 
 ```bash
 git add -A && git commit -m "docs: alert, ALERTS.md and DEMO.md (homework 13)" && git push -u origin feature/homework-13
 ```
 
-<bdi dir="rtl">Pull Request بسازید. در توضیح PR بنویسید: نام alert، آستانه‌ی انتخاب‌شده با یک جمله دلیل، و زمان تمرین Demo. بعد از Merge:</bdi>
+Create a Pull Request. In the PR description write: the alert's name, the chosen threshold with a one-sentence reason, and the Demo practice time. After the Merge:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s13
 ```
 
-خروجی را همراه با لینک PR برای مدرس بفرستید.
-
-</div>
+Send the output to the instructor together with the PR link.

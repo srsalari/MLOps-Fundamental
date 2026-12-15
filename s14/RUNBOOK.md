@@ -34,13 +34,13 @@ docker start kind-registry mlops-control-plane
 ```
 
 ```bash
-cd ~/work/churn-mlops && make helm-deploy STAGE=dev
+cd ~/work/churn-clean && make helm-deploy STAGE=dev
 ```
 
 Monitoring (optional, needed for the dashboard):
 
 ```bash
-cd ~/work/churn-mlops && make mon-up
+cd ~/work/churn-clean && make mon-up
 ```
 
 ## Health check
@@ -59,7 +59,7 @@ Expected: `{"status":"ready","model_version":"<N>"}` where N is the version that
 `/ready` answers `503 {"detail":"model not loaded"}` when the model could not be loaded: this is the signal that MLflow or the model URI is wrong.
 
 ```bash
-cd ~/work/churn-mlops && scripts/readiness_check.sh
+cd ~/work/churn-clean && scripts/readiness_check.sh
 ```
 
 The score must stay at or above the value you wrote in your DEMO (80 or more).
@@ -75,7 +75,7 @@ helm --kube-context kind-mlops uninstall churn-api -n churn
 Stop everything on the laptop (data is kept: never add `-v`):
 
 ```bash
-cd ~/work/churn-mlops && make mon-down
+cd ~/work/churn-clean && make mon-down
 ```
 
 ```bash
@@ -122,25 +122,25 @@ Metrics instead of logs: `http://localhost:9090/graph`, query `sum(rate(http_req
 Which revisions exist, and which one was good:
 
 ```bash
-cd ~/work/churn-mlops && make helm-status
+cd ~/work/churn-clean && make helm-status
 ```
 
 Go back to a good revision (this creates a NEW revision "Rollback to N"; the ConfigMap with the model URI is rolled back too):
 
 ```bash
-cd ~/work/churn-mlops && make helm-rollback REV=<N>
+cd ~/work/churn-clean && make helm-rollback REV=<N>
 ```
 
 Serve an older model without a new image (dev release, keep the other values):
 
 ```bash
-cd ~/work/churn-mlops && make helm-deploy STAGE=dev HELM_ARGS="--set config.modelUri=models:/churn/1"
+cd ~/work/churn-clean && make helm-deploy STAGE=dev HELM_ARGS="--set config.modelUri=models:/churn/1"
 ```
 
 Move the champion alias back in the registry (the dev release picks it up after a pod restart, see "Restart"):
 
 ```bash
-cd ~/work/churn-mlops && MLFLOW_DISABLE_AGENT_HINT=1 MLFLOW_TRACKING_URI=http://localhost:5050 uv run python -c "from mlflow import MlflowClient; MlflowClient().set_registered_model_alias('churn', 'champion', 1)"
+cd ~/work/churn-clean && MLFLOW_DISABLE_AGENT_HINT=1 MLFLOW_TRACKING_URI=http://localhost:5050 uv run python -c "from mlflow import MlflowClient; MlflowClient().set_registered_model_alias('churn', 'champion', 1)"
 ```
 
 Replace `1` by the version you want. Check with `make models`.

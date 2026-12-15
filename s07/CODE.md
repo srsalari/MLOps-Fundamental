@@ -1,52 +1,50 @@
-<div dir="rtl">
+# Session 7 Code Walkthrough
 
-# توضیح کد جلسه‌ی ۷
+In Session 6 every model training created a run in MLflow. In this session we decide which model is the "official" one that is used in production. For this we use the **Model Registry** and two **aliases**.
 
-در جلسه‌ی ۶ هر آموزش مدل یک run در MLflow ساخت. در این جلسه تصمیم می‌گیریم کدام مدل «رسمی» است و در production استفاده می‌شود. برای این کار از **Model Registry** و دو **alias** استفاده می‌کنیم.
+The files of this session:
 
-فایل‌های این جلسه:
+- `churn/registry.py`: model registration, aliases, the evaluation gate and promotion. This is the most important file of the session.
+- `scripts/predict_champion.py`: loads `models:/churn@champion` and predicts five rows.
+- `scripts/shap_plot.py`: optional, a SHAP plot to explain the model.
+- `tests/test_registry.py`: four tests (three gate tests and one full register-and-promote test).
+- `Makefile`: the new targets `register`, `promote`, `models` and `predict`.
 
-- فایل `churn/registry.py`: ثبت مدل، alias، دروازه‌ی ارزیابی (gate) و ارتقا (promote). مهم‌ترین فایل جلسه است.
-- فایل `scripts/predict_champion.py`: لود `models:/churn@champion` و پیش‌بینی پنج ردیف.
-- فایل `scripts/shap_plot.py`: اختیاری، نمودار SHAP برای توضیح مدل.
-- فایل `tests/test_registry.py`: چهار تست (سه تست gate و یک تست کامل register و promote).
-- فایل `Makefile`: هدف‌های تازه‌ی `register`، `promote`، `models` و `predict`.
+How it connects to other sessions: `registry.py` uses `churn/evaluate.py` (Session 6). In Session 8, `churn/api.py` reuses the same `connect` and `check_download_setting` and loads the `@champion` model from this same Registry.
 
-ارتباط با جلسه‌ها: `registry.py` از `churn/evaluate.py` (جلسه‌ی ۶) استفاده می‌کند. در جلسه‌ی ۸ فایل `churn/api.py` همین `connect` و `check_download_setting` را برمی‌دارد و مدل `@champion` را از همین Registry لود می‌کند.
-
-کامنت‌ها و docstringهای داخل کد عمداً انگلیسی هستند، چون ویرایشگرهای کد متن را چپ‌به‌راست نشان می‌دهند. شرح فارسی همه‌چیز در همین فایل است.
+The comments inside the files are short; this file explains everything in more detail.
 
 ---
 
-## جریان کلی: challenger، gate، champion
+## The big picture: challenger, gate, champion
 
-قبل از دیدن کد، این تصویر را در ذهن داشته باشید:
+Keep this picture in mind before you read the code:
 
 ```text
-run (جلسه ۶)  --register-->  نسخه‌ی N از churn  +  @challenger
+run (Session 6)  --register-->  version N of churn  +  @challenger
                                       |
                                    promote
                                       |
-                              gate (قوانین params.yaml)
+                              gate (rules in params.yaml)
                                /                 \
-                         قبول شد                رد شد
-                  @champion به نسخه‌ی N      @champion سر جای خودش
-                      منتقل می‌شود          (tag: gate=failed)
+                          passed                failed
+                  @champion moves to          @champion stays where it is
+                      version N               (tag: gate=failed)
 ```
 
-- مفهوم `alias` یک برچسب متحرک روی یک نسخه است، مثل برچسب `latest` در Docker.
-- برچسب `@challenger` یعنی «مدل تازه، هنوز امتحان نشده».
-- برچسب `@champion` یعنی «مدلی که رسماً استفاده می‌شود».
-- ارتقا فقط جابه‌جا کردن یک برچسب است. هیچ فایلی کپی نمی‌شود.
-- هیچ‌جا شماره‌ی نسخه را در کد ننوشته‌ایم؛ فقط اسم alias را می‌نویسیم. به همین دلیل با عوض شدن champion، کد دیگران (مثل API) عوض نمی‌شود.
+- An `alias` is a movable label on one version, like the `latest` label in Docker.
+- The `@challenger` label means "a new model, not tested yet".
+- The `@champion` label means "the model that is officially used".
+- Promotion is only moving a label. No file is copied.
+- We never write a version number in the code; we write only the alias name. So when the champion changes, other people's code (such as the API) does not need to change.
 
 ---
 
-## فایل `churn/registry.py`
+## File `churn/registry.py`
 
-**کار فایل:** سه کار اصلی دارد: `register` (ثبت مدل یک run و گذاشتن `@challenger`)، `promote` (سنجیدن با gate و انتقال `@champion`) و `show` (چاپ جدول نسخه‌ها).
+**What the file does:** It has three main jobs: `register` (register the model of a run and put `@challenger` on it), `promote` (check with the gate and move `@champion`) and `show` (print the table of versions).
 
-**اجرا** (از ریشه‌ی پروژه):
+**How to run** (from the project root):
 
 ```bash
 make register RUN=1a2b3c4d
@@ -54,11 +52,11 @@ make promote
 make models
 ```
 
-مقدار `RUN` همان ۸ حرف اول شناسه‌ی run است که `make runs` چاپ می‌کند.
+The `RUN` value is the first 8 characters of the run ID that `make runs` prints.
 
-**ورودی و خروجی:** ورودی سرور MLflow و بخش `gate` در `params.yaml` است. خروجی نسخه‌ی مدل، tagها و aliasها در Registry است (داخل SQLite سرور MLflow). فایل‌های مدل در `s3://mlflow/` می‌مانند.
+**Input and output:** The input is the MLflow server and the `gate` section in `params.yaml`. The output is the model versions, tags and aliases in the Registry (inside the SQLite database of the MLflow server). The model files stay in `s3://mlflow/`.
 
-### ثابت‌ها
+### Constants
 
 ```python
 MODEL_NAME = "churn"
@@ -67,9 +65,9 @@ CHALLENGER = "challenger"
 CHAMPION = "champion"
 ```
 
-یک مدل ثبت‌شده فقط یک اسم دارد (`churn`) و چند نسخه (۱، ۲، ۳ و ...). اسم aliasها رشته‌ی ساده‌اند. کد هیچ‌وقت شماره‌ی نسخه را سخت‌کد نمی‌کند.
+A registered model has only one name (`churn`) and several versions (1, 2, 3, ...). Alias names are plain strings. The code never hard-codes a version number.
 
-### تابع `connect`
+### Function `connect`
 
 ```python
 def connect() -> MlflowClient:
@@ -80,9 +78,9 @@ def connect() -> MlflowClient:
     return MlflowClient()
 ```
 
-این تابع اول چک می‌کند سرور MLflow واقعاً بالا است. اگر نباشد، برنامه با پیام روشن تمام می‌شود و traceback طولانی نمی‌بینید. بعد آدرس سرور را برای همه‌ی توابع `mlflow.*` تنظیم می‌کند. آخر یک `MlflowClient` برمی‌گرداند؛ این همان شیئی است که با Registry (نسخه‌ها، aliasها و tagها) کار می‌کند.
+This function first checks that the MLflow server is really up. If it is not, the program ends with a clear message and you do not see a long traceback. Then it sets the server address for all the `mlflow.*` functions. At the end it returns an `MlflowClient`, the object that works with the Registry (versions, aliases and tags).
 
-### تابع `check_download_setting` و مشکل hang
+### Function `check_download_setting` and the hang problem
 
 ```python
 def check_download_setting() -> None:
@@ -96,24 +94,24 @@ def check_download_setting() -> None:
         )
 ```
 
-این تابع یکی از مهم‌ترین درس‌های جلسه است. ماجرا این است:
+This function is one of the most important lessons of the session. Here is the story:
 
-1. وقتی `mlflow.sklearn.load_model` فایل مدل را از S3 دانلود می‌کند، سرور MLflow یک لینک امضاشده (presigned URL) به برنامه می‌دهد.
-2. این لینک آدرس `http://seaweedfs...` دارد. این اسم فقط داخل شبکه‌ی Docker شناخته می‌شود.
-3. از لپ‌تاپ شما این آدرس قابل دسترسی نیست، پس دانلود **بدون هیچ خطایی برای همیشه گیر می‌کند** (hang). فقط نوار `Downloading artifacts: 0%` را می‌بینید.
-4. با `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false` مدل از طریق خود سرور MLflow (proxy) دانلود می‌شود و مشکل حل می‌شود.
+1. When `mlflow.sklearn.load_model` downloads the model file from S3, the MLflow server gives the program a signed link (a presigned URL).
+2. This link has the address `http://seaweedfs...`. This name is known only inside the Docker network.
+3. From your laptop this address is not reachable, so the download **hangs forever without any error**. You only see the bar `Downloading artifacts: 0%`.
+4. With `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false` the model is downloaded through the MLflow server itself (a proxy), and the problem is solved.
 
-هنگام آماده‌سازی جلسه این hang واقعاً دیده شد: بدون متغیر، دستور بعد از ۶۰ ثانیه فقط `0/7` نشان داد و با timeout کشته شد.
+This hang was really seen while preparing the session: without the variable, the command showed only `0/7` after 60 seconds and was killed by a timeout.
 
-ما این تابع را **قبل از هر load_model** صدا می‌زنیم. نتیجه این است که به جای hang، یک پیام روشن می‌گیرید. متغیر در فایل `.env` است و با این دستور وارد ترمینال می‌شود:
+We call this function **before every load_model**. The result is that instead of a hang you get a clear message. The variable is in the `.env` file and you load it into the terminal with this command:
 
 ```bash
 set -a; source .env; set +a
 ```
 
-چرا `SystemExit` و نه `Exception` معمولی؟ در یک اسکریپت، `SystemExit` برنامه را با همان پیام و بدون traceback تمام می‌کند. (در جلسه‌ی ۸ می‌بینید که این انتخاب در API یک نکته‌ی ظریف دارد.)
+Why `SystemExit` and not a normal `Exception`? In a script, `SystemExit` ends the program with that message and without a traceback. (In Session 8 you see that this choice has a subtle point in an API.)
 
-### تابع `find_run`
+### Function `find_run`
 
 ```python
     exp = client.get_experiment_by_name(EXPERIMENT)
@@ -131,11 +129,11 @@ set -a; source .env; set +a
     return runs[0]
 ```
 
-شناسه‌ی کامل run سی‌ودو حرف است و تایپش سخت است. `make runs` فقط ۸ حرف اول را نشان می‌دهد و ما هم همان را می‌پذیریم. MLflow جست‌وجوی «شروع با» ندارد، پس تا هزار run را می‌گیریم و در Python فیلتر می‌کنیم.
+The full run ID is 32 characters and hard to type. `make runs` shows only the first 8 characters, and we accept the same. MLflow has no "starts with" search, so we fetch up to a thousand runs and filter in Python.
 
-اگر هیچ run پیدا نشود (غلط تایپی) یا بیشتر از یکی پیدا شود (prefix کوتاه است)، حدس نمی‌زنیم و با پیام روشن تمام می‌کنیم. حدس زدن در کار ثبت مدل خطرناک است.
+If no run is found (a typo) or more than one is found (the prefix is too short), we do not guess; we stop with a clear message. Guessing is dangerous when registering models.
 
-### تابع `get_alias`
+### Function `get_alias`
 
 ```python
     try:
@@ -144,9 +142,9 @@ set -a; source .env; set +a
         return None
 ```
 
-وقتی alias هنوز ساخته نشده (مثلاً بار اول که `@champion` نداریم)، MLflow خطای `MlflowException` می‌دهد. ما آن را به `None` تبدیل می‌کنیم تا بقیه‌ی کد با یک `if` ساده بگوید «هنوز champion نداریم».
+When the alias has not been created yet (for example the first time, when there is no `@champion`), MLflow raises a `MlflowException`. We turn it into `None` so that the rest of the code can say "we have no champion yet" with a simple `if`.
 
-### تابع `release_note`
+### Function `release_note`
 
 ```python
     m, p, t = run.data.metrics, run.data.params, run.data.tags
@@ -160,9 +158,9 @@ set -a; source .env; set +a
     )
 ```
 
-این متن به‌عنوان توضیح (description) روی نسخه‌ی مدل نوشته می‌شود و در UI دیده می‌شود. هر کسی بعداً می‌فهمد این نسخه با چه hyperparameter، چه metric، روی کدام داده (md5) و کدام commit گیت ساخته شده است. این یعنی ردگیری کامل: مدل، run، داده، کد.
+This text is written as the description of the model version and is visible in the UI. Anyone can later see which hyperparameter, which metrics, which data (md5) and which Git commit this version was built with. This is full traceability: model, run, data, code.
 
-### تابع `register`
+### Function `register`
 
 ```python
     run = find_run(client, prefix)
@@ -174,12 +172,12 @@ set -a; source .env; set +a
     client.update_model_version(MODEL_NAME, mv.version, description=release_note(run))
 ```
 
-مراحل ثبت:
+The registration steps:
 
-1. ابتدا run را پیدا می‌کنیم.
-2. مدلِ لاگ‌شده‌ی همان run را برمی‌داریم. در MLflow 3 هر مدل آموزش‌دیده یک «logged model» با شناسه‌ی خودش است.
-3. تابع `register_model` نسخه‌ی جدید `churn` را می‌سازد. شماره‌ها خودکار ۱، ۲، ۳ و ... می‌شوند و فایل‌ها دوباره آپلود نمی‌شوند.
-4. توضیح را روی نسخه می‌نویسیم.
+1. First we find the run.
+2. We take the model logged by that run. In MLflow 3 every trained model is a "logged model" with its own ID.
+3. The `register_model` function creates the new version of `churn`. The numbers are automatically 1, 2, 3, ... and the files are not uploaded again.
+4. We write the description on the version.
 
 ```python
     for key in ("roc_auc", "f1"):
@@ -190,11 +188,11 @@ set -a; source .env; set +a
     client.set_registered_model_alias(MODEL_NAME, CHALLENGER, mv.version)
 ```
 
-برچسب‌های tag رشته‌های کلید و مقدار قابل جست‌وجو روی نسخه هستند. عددها را اینجا هم کپی می‌کنیم تا `show` و `promote` بدون باز کردن run بتوانند آن‌ها را چاپ کنند. در آخر `@challenger` به این نسخه می‌رود. اگر قبلاً روی نسخه‌ی قدیمی‌تر بود، همین‌طور جابه‌جا می‌شود.
+Tags are searchable key/value strings on a version. We copy the numbers here too, so that `show` and `promote` can print them without opening the run. At the end `@challenger` goes to this version. If it was on an older version before, it simply moves.
 
-نکته‌ی مهم: `register` **هیچ‌وقت** `@champion` را عوض نمی‌کند. ارتقا فقط کار `promote` است، آن هم بعد از gate.
+Important point: `register` **never** changes `@champion`. Promotion is only the job of `promote`, and only after the gate.
 
-### تابع `gate`
+### Function `gate`
 
 ```python
 def gate(challenger: dict, champion: dict | None, rules: dict) -> list[str]:
@@ -214,26 +212,26 @@ def gate(challenger: dict, champion: dict | None, rules: dict) -> list[str]:
     return failed
 ```
 
-این «دروازه‌ی کیفیت» است. مهم‌ترین ویژگی‌اش این است که **هیچ ارتباطی با MLflow ندارد**: فقط چند عدد را با قوانین مقایسه می‌کند (یک «تابع خالص»). به همین دلیل بدون سرور و خیلی راحت تست می‌شود.
+This is the "quality gate". Its most important feature is that it **has no connection to MLflow**: it only compares a few numbers with the rules (a "pure function"). For this reason it is very easy to test without a server.
 
-سه قانون دارد که مقدارشان در بخش `gate` فایل `params.yaml` است:
+It has three rules, whose values are in the `gate` section of `params.yaml`:
 
-1. قانون `min_roc_auc`: کف مطلق برای roc_auc.
-2. قانون `min_f1`: کف مطلق برای f1.
-3. قانون `max_roc_auc_drop`: اگر champion داریم، roc_auc مدل جدید نباید بیشتر از این مقدار از champion کمتر باشد. افت کوچک قابل قبول است، افت بزرگ نه.
+1. Rule `min_roc_auc`: an absolute floor for roc_auc.
+2. Rule `min_f1`: an absolute floor for f1.
+3. Rule `max_roc_auc_drop`: if we have a champion, the roc_auc of the new model must not be lower than the champion's by more than this value. A small drop is acceptable, a big drop is not.
 
-خروجی یک فهرست از پیام‌های شکست است. فهرست خالی یعنی «قبول». gate همه‌ی قانون‌ها را جدا چک می‌کند و **همه‌ی** خطاها را برمی‌گرداند، نه فقط اولی. دلیلش این است که ممکن است f1 بهتر شود ولی roc_auc بد شود، و باید بدانید دقیقاً چه چیزهایی خراب است.
+The output is a list of failure messages. An empty list means "passed". The gate checks every rule separately and returns **all** the errors, not only the first. The reason is that f1 may get better while roc_auc gets worse, and you need to know exactly what is broken.
 
-عبارت `round(..., 4)` برای این است که خطای ممیز شناور (مثل `0.7482999999`) مقایسه را خراب نکند.
+The `round(..., 4)` is there so that floating-point error (such as `0.7482999999`) does not spoil the comparison.
 
-### تابع‌های `metrics_of` و `promote`
+### Functions `metrics_of` and `promote`
 
 ```python
 def metrics_of(client: MlflowClient, mv) -> dict:
     return client.get_run(mv.run_id).data.metrics
 ```
 
-مقدار metricها را از خود run می‌خوانیم، نه از tag، چون run منبع اصلی حقیقت است.
+We read the metric values from the run itself, not from the tag, because the run is the original source of truth.
 
 ```python
     chal = get_alias(client, CHALLENGER)
@@ -246,15 +244,15 @@ def metrics_of(client: MlflowClient, mv) -> dict:
         return True
 ```
 
-مراحل `promote`:
+The steps of `promote`:
 
-1. نسخه‌ی challenger را می‌خوانیم. اگر نبود، خطای روشن می‌دهیم.
-2. اگر همین نسخه همین الان champion است، کاری نمی‌کنیم.
-3. مقدار metricهای challenger و champion فعلی را چاپ می‌کنیم.
-4. تابع `gate` را اجرا می‌کنیم.
-5. فقط اگر قبول شد، `@champion` را جابه‌جا می‌کنیم.
+1. We read the challenger version. If there is none, we give a clear error.
+2. If this version is already the champion, we do nothing.
+3. We print the metric values of the challenger and the current champion.
+4. We run the `gate` function.
+5. Only if it passed, we move `@champion`.
 
-دلیل `str(...)` دو طرف: در SQLite شماره‌ی نسخه گاهی `int` و گاهی `str` برمی‌گردد. این یک باگ واقعی بود که هنگام نوشتن تست پیدا شد.
+The reason for `str(...)` on both sides: in SQLite the version number is sometimes returned as `int` and sometimes as `str`. This was a real bug found while writing the test.
 
 ```python
     failed = gate(c_metrics, old, rules)
@@ -272,11 +270,11 @@ def metrics_of(client: MlflowClient, mv) -> dict:
     return True
 ```
 
-نتیجه‌ی gate (`passed` یا `failed`) به‌صورت tag روی نسخه نوشته می‌شود، پس بعداً در `make models` و UI دیده می‌شود. وقتی gate رد کند، `@champion` دست‌نخورده می‌ماند و production همان مدل قبلی را نگه می‌دارد. ارتقای واقعی فقط یک خط است: جابه‌جا کردن alias.
+The gate result (`passed` or `failed`) is written as a tag on the version, so it is visible later in `make models` and the UI. When the gate rejects, `@champion` stays untouched and production keeps the previous model. The real promotion is only one line: moving the alias.
 
-مقدار برگشتی `True` یا `False` است. تابع `main` مقدار `False` را به exit code برابر ۱ تبدیل می‌کند تا `make promote` خطا نشان دهد و CI هم بتواند شکست gate را تشخیص دهد.
+The return value is `True` or `False`. The `main` function turns `False` into exit code 1, so that `make promote` shows an error and CI can also detect a gate failure.
 
-### تابع `show`
+### Function `show`
 
 ```python
     # dict like {"champion": "2", "challenger": "3"}: alias name -> version number
@@ -287,9 +285,9 @@ def metrics_of(client: MlflowClient, mv) -> dict:
     for mv in sorted(versions, key=lambda v: int(v.version)):
 ```
 
-این همان خروجی `make models` است: هر ردیف یک نسخه و ستون آخر aliasهای آن نسخه (مثلاً `@champion`). مرتب‌سازی با `int(...)` عددی است تا نسخه‌ی ۱۰ بعد از ۹ بیاید، نه بعد از ۱.
+This is the output of `make models`: each row is one version, and the last column has the aliases of that version (for example `@champion`). The sorting uses `int(...)`, so it is numeric: version 10 comes after 9, not after 1.
 
-### تابع `main`
+### Function `main`
 
 ```python
     ap = argparse.ArgumentParser()
@@ -302,23 +300,23 @@ def metrics_of(client: MlflowClient, mv) -> dict:
     sub.add_parser("show")
 ```
 
-از `argparse` با زیردستور (subparser) استفاده شده، مثل `git commit` و `git push` که هر کدام گزینه‌های خودشان را دارند. `promote` فایل `params.yaml` را با `yaml.safe_load` می‌خواند (بدون اجرای کد دلخواه) و بخش `["gate"]` را برمی‌دارد. اگر این بخش در `params.yaml` نباشد، خطای `KeyError: 'gate'` می‌گیرید؛ این اتفاق وقتی افتاد که بعد از یک آزمایش `git restore params.yaml` بخش commit‌نشده را پاک کرد. راه‌حل: بخش `gate` را اضافه کنید و **قبل از** `dvc exp run` commit کنید.
+It uses `argparse` with sub-commands (subparsers), like `git commit` and `git push`, which each have their own options. `promote` reads the `params.yaml` file with `yaml.safe_load` (without running arbitrary code) and takes the `["gate"]` section. If this section is not in `params.yaml`, you get the error `KeyError: 'gate'`. This happened when, after an experiment, `git restore params.yaml` deleted the uncommitted section. The fix: add the `gate` section and commit it **before** `dvc exp run`.
 
-آخر هر اجرا (حتی `show`) جدول نسخه‌ها چاپ می‌شود.
+At the end of every run (even `show`) the table of versions is printed.
 
 ---
 
-## فایل `scripts/predict_champion.py`
+## File `scripts/predict_champion.py`
 
-**کار فایل:** ثابت می‌کند مدلی که با alias به نام `@champion` ثبت شده را می‌توان فقط با اسم لود کرد، بدون دانستن شناسه‌ی run یا شماره‌ی نسخه، و روی داده‌ی واقعی پیش‌بینی گرفت.
+**What the file does:** It proves that the model registered with the alias `@champion` can be loaded by name only, without knowing the run ID or the version number, and can predict on real data.
 
-**اجرا** (بعد از `make register` و `make promote`):
+**How to run** (after `make register` and `make promote`):
 
 ```bash
 make predict
 ```
 
-**ورودی و خروجی:** ورودی سرور MLflow و فایل `data/processed/test.csv` است. خروجی فقط چاپ روی صفحه است (نسخه‌ی مدل، زمان لود، نام ستون‌های signature و احتمال churn برای ۵ ردیف). فایلی ساخته نمی‌شود.
+**Input and output:** The input is the MLflow server and the file `data/processed/test.csv`. The output is only printed on the screen (the model version, the load time, the names of the signature columns and the churn probability for 5 rows). No file is created.
 
 ```python
 # Stop early with a clear message if the env variable that prevents the download hang is missing.
@@ -328,20 +326,20 @@ mv = client.get_model_version_by_alias(MODEL_NAME, CHAMPION)
 uri = f"models:/{MODEL_NAME}@{CHAMPION}"  # e.g. models:/churn@champion
 ```
 
-اول همان نگهبان hang را صدا می‌زنیم، بعد وصل می‌شویم. آدرس `models:/churn@champion` یعنی «مدل `churn` با alias به نام `champion`». نسخه را فقط برای چاپ می‌پرسیم.
+First we call the same hang guard, then we connect. The address `models:/churn@champion` means "the model `churn` with the alias named `champion`". We ask for the version only to print it.
 
 ```python
 model = mlflow.sklearn.load_model(uri)
 ```
 
-این خط فایل‌های مدل را از S3 (از طریق سرور MLflow) دانلود می‌کند و کل Pipeline را دوباره می‌سازد. چون پیش‌پردازش داخل همین Pipeline است، می‌توانیم ستون‌های خام را مستقیم بدهیم.
+This line downloads the model files from S3 (through the MLflow server) and rebuilds the whole Pipeline. Because the preprocessing is inside this Pipeline, we can give it the raw columns directly.
 
 ```python
 info = mlflow.models.get_model_info(uri)
 print("signature inputs:", [c.name for c in info.signature.inputs])
 ```
 
-مفهوم signature «قرارداد ورودی» مدل است: نام و نوع ستون‌هایی که مدل با آن‌ها آموزش دیده. در جلسه‌ی ۸ از همین signature برای ساختن قرارداد API استفاده می‌شود.
+The signature is the "input contract" of the model: the names and types of the columns the model was trained with. In Session 8 this same signature is used to build the API contract.
 
 ```python
 X = pd.read_csv(OUT_DIR / "test.csv").drop(columns=[TARGET]).head(5)
@@ -349,23 +347,23 @@ X = pd.read_csv(OUT_DIR / "test.csv").drop(columns=[TARGET]).head(5)
 print("churn probability:", model.predict_proba(X)[:, 1].round(4).tolist())
 ```
 
-ستون جواب (`churn`) را حذف می‌کنیم، چون مدل نباید جواب را ببیند. `predict_proba` برای هر ردیف دو عدد برمی‌گرداند و `[:, 1]` ستون احتمال churn را نگه می‌دارد.
+We remove the answer column (`churn`), because the model must not see the answer. `predict_proba` returns two numbers for each row, and `[:, 1]` keeps the churn probability column.
 
-در جلسه‌ی ۸ سرویس API همین کار را می‌کند، با این تفاوت که مدل را فقط یک بار هنگام شروع سرور لود می‌کند.
+In Session 8 the API service does the same thing, except that it loads the model only once, when the server starts.
 
 ---
 
-## فایل `scripts/shap_plot.py` (اختیاری)
+## File `scripts/shap_plot.py` (optional)
 
-**کار فایل:** «توضیح‌پذیری» (explainability) را نشان می‌دهد: کدام ویژگی‌ها بیشترین اثر را روی پیش‌بینی دارند؟ SHAP برای هر ردیف و هر feature یک عدد می‌دهد که نشان می‌دهد آن feature احتمال churn را چقدر بالا یا پایین برده است. نمودار beeswarm همه‌ی این عددها را یک‌جا نشان می‌دهد.
+**What the file does:** It shows "explainability": which features have the most effect on the prediction? For every row and every feature, SHAP gives a number that shows how much that feature pushed the churn probability up or down. The beeswarm plot shows all these numbers in one picture.
 
-**اجرا:** این اسکریپت به بسته‌ی `shap` نیاز دارد که جزو وابستگی‌های پروژه نیست. بدون تغییر `pyproject.toml` اجرایش کنید:
+**How to run:** This script needs the `shap` package, which is not one of the project's dependencies. Run it without changing `pyproject.toml`:
 
 ```bash
 uv run --with shap==0.54.1 python scripts/shap_plot.py
 ```
 
-**ورودی و خروجی:** ورودی مدل `@champion` و `data/processed/test.csv` است. خروجی فایل `shap_summary.png` در پوشه‌ی جاری است و همان فایل به‌عنوان artifact روی run سازنده‌ی مدل champion آپلود می‌شود (در UI، تب Artifacts).
+**Input and output:** The input is the `@champion` model and `data/processed/test.csv`. The output is the file `shap_summary.png` in the current folder, and the same file is uploaded as an artifact to the run that trained the champion model (in the UI, the Artifacts tab).
 
 ```python
 import matplotlib
@@ -376,7 +374,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 ```
 
-حالت backend به نام `Agg` یعنی «فقط در فایل بکش، پنجره باز نکن». باید قبل از import کردن `pyplot` تنظیم شود. به همین دلیل importهای بعدی `noqa: E402` دارند تا ruff شکایت نکند.
+The backend named `Agg` means "draw only into a file, do not open a window". It must be set before importing `pyplot`. That is why the later imports have `noqa: E402`, so that ruff does not complain.
 
 ```python
 pre, clf = model.named_steps["pre"], model.named_steps["clf"]
@@ -387,7 +385,7 @@ explainer = shap.LinearExplainer(clf, Xt)
 values = explainer(Xt)  # one SHAP value per row and per feature
 ```
 
-مدل یک Pipeline با دو مرحله‌ی نام‌دار است: `pre` (پیش‌پردازش) و `clf` (طبقه‌بند LogisticRegression). SHAP ماتریس عددی و طبقه‌بند را جدا می‌خواهد، پس Pipeline را باز می‌کنیم. `LinearExplainer` روش دقیق و سریع SHAP برای مدل‌های خطی است.
+The model is a Pipeline with two named steps: `pre` (preprocessing) and `clf` (the LogisticRegression classifier). SHAP wants the numeric matrix and the classifier separately, so we open the Pipeline. `LinearExplainer` is the exact and fast SHAP method for linear models.
 
 ```python
 shap.plots.beeswarm(values, show=False, max_display=12)
@@ -397,37 +395,37 @@ plt.savefig("shap_summary.png", dpi=120)
 client.log_artifact(mv.run_id, "shap_summary.png")
 ```
 
-گزینه‌ی `show=False` یعنی نمایش نده، خودمان ذخیره می‌کنیم. `max_display=12` فقط دوازده ویژگی مهم را نشان می‌دهد. `log_artifact` عکس را به run قدیمیِ سازنده‌ی مدل اضافه می‌کند؛ این روی run تمام‌شده هم کار می‌کند.
+The option `show=False` means do not display, we save it ourselves. `max_display=12` shows only the twelve most important features. `log_artifact` adds the picture to the old run that built the model; this works on a finished run too.
 
 ---
 
-## فایل `tests/test_registry.py`
+## File `tests/test_registry.py`
 
-**کار فایل:** چهار تست برای `registry.py`. با `make test` اجرا می‌شوند و به سرور MLflow واقعی یا Docker نیاز ندارند، پس در CI هم اجرا می‌شوند.
+**What the file does:** Four tests for `registry.py`. They run with `make test` and need no real MLflow server or Docker, so they also run in CI.
 
-**اجرا:**
+**How to run:**
 
 ```bash
 make test
 ```
 
-### قوانین تست
+### Test rules
 
 ```python
 # The same three rules as the `gate` section of params.yaml (values for the tests).
 RULES = {"min_roc_auc": 0.745, "min_f1": 0.69, "max_roc_auc_drop": 0.001}
 ```
 
-همان سه قانون `params.yaml`، این‌جا به‌صورت یک dict ثابت. چون `gate` تابع خالص است، تستش فقط عدد و قانون می‌خواهد.
+The same three rules as in `params.yaml`, here as a constant dict. Because `gate` is a pure function, testing it needs only numbers and rules.
 
-### سه تست gate
+### Three gate tests
 
 ```python
 def test_gate_passes_first_model_above_the_floors():
     assert gate({"roc_auc": 0.7493, "f1": 0.701}, None, RULES) == []
 ```
 
-اولین مدل (بدون champion) اگر از هر دو کف بالاتر باشد، قبول می‌شود (فهرست خالی).
+The first model (with no champion) passes if it is above both floors (an empty list).
 
 ```python
 def test_gate_blocks_low_roc_auc_even_if_f1_is_higher():
@@ -436,7 +434,7 @@ def test_gate_blocks_low_roc_auc_even_if_f1_is_higher():
     assert failed[0].startswith("roc_auc 0.7358 < min_roc_auc")
 ```
 
-درس اصلی gate: فقط یک metric را نگاه نکنید. این مدل f1 بهتری دارد ولی roc_auc ضعیف‌تر. دو قانون می‌شکنند (کف roc_auc و افت نسبت به champion)، پس دو پیام برمی‌گردد.
+The main lesson of the gate: do not look at only one metric. This model has a better f1 but a weaker roc_auc. Two rules break (the roc_auc floor and the drop compared with the champion), so two messages are returned.
 
 ```python
     champion = {"roc_auc": 0.7493, "f1": 0.701}
@@ -445,9 +443,9 @@ def test_gate_blocks_low_roc_auc_even_if_f1_is_higher():
     assert gate({"roc_auc": 0.7480, "f1": 0.7033}, champion, RULES) != []
 ```
 
-افت خیلی کوچک تا `max_roc_auc_drop` قابل قبول است و افت بیشتر نه. این تست مرز دقیق را امتحان می‌کند.
+A very small drop up to `max_roc_auc_drop` is acceptable, and a bigger drop is not. This test checks the exact boundary.
 
-### fixture به نام `one_run`
+### Fixture `one_run`
 
 ```python
 @pytest.fixture
@@ -457,7 +455,7 @@ def one_run(tmp_path, monkeypatch):
     monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{tmp_path}/mlflow.db")
 ```
 
-مفهوم fixture کدی است که قبل از تست آماده‌سازی می‌کند. `tmp_path` پوشه‌ای موقت است که pytest می‌سازد و بعد پاک می‌کند. `monkeypatch` اجازه می‌دهد پوشه‌ی جاری و متغیر محیطی را فقط برای همین تست عوض کنیم و بعد خودکار برگردند. نتیجه: تست‌ها به داده و MLflow واقعی شما دست نمی‌زنند و یک Registry موقت (SQLite) در پوشه‌ی tmp دارند.
+A fixture is code that prepares things before a test. `tmp_path` is a temporary folder that pytest creates and then deletes. `monkeypatch` lets us change the current folder and an environment variable only for this test, and they are restored automatically. The result: the tests do not touch your real data and MLflow, and they have a temporary Registry (SQLite) in the tmp folder.
 
 ```python
     # 600 synthetic rows (seed=1) are enough for a quick, deterministic model
@@ -466,9 +464,9 @@ def one_run(tmp_path, monkeypatch):
     model = build_model(X, **p["train"]).fit(X, train["churn"])  # **dict -> C=..., max_iter=...
 ```
 
-با ۶۰۰ ردیف مصنوعی یک مدل کوچک و سریع و تکرارپذیر می‌سازیم. علامت `**` یک dict را به آرگومان‌های نام‌دار تبدیل می‌کند.
+With 600 synthetic rows we build a small, fast and repeatable model. The `**` sign turns a dict into named arguments.
 
-### تست کامل register و promote
+### The full register and promote test
 
 ```python
     run_id, metrics = one_run
@@ -482,50 +480,48 @@ def one_run(tmp_path, monkeypatch):
     assert promote(client, easy) is True
 ```
 
-این تست کل مسیر جلسه را می‌پوشاند: run، نسخه‌ی مدل، challenger، gate، champion. قوانین را عمداً آسان گذاشته‌ایم تا فقط جابه‌جا شدن aliasها آزموده شود، نه عددها. در آخر هم بررسی می‌کند tagهای `gate` و `roc_auc` روی نسخه نوشته شده‌اند. چون tagها همیشه رشته‌اند، با `str(metrics["roc_auc"])` مقایسه می‌شوند.
+This test covers the whole path of the session: run, model version, challenger, gate, champion. We deliberately made the rules easy so that only the moving of the aliases is tested, not the numbers. At the end it also checks that the `gate` and `roc_auc` tags were written on the version. Because tags are always strings, they are compared with `str(metrics["roc_auc"])`.
 
 ---
 
-## فایل `Makefile`
+## File `Makefile`
 
-**کار فایل:** میان‌بر دستورهای پروژه. در این جلسه چهار هدف تازه اضافه می‌شود. (Makefile جلسه‌ی قبل را جایگزین می‌کند.)
+**What the file does:** Shortcuts for the project commands. In this session four new targets are added. (It replaces the Makefile of the previous session.)
 
 ```makefile
 register:
 	uv run python -m churn.registry register --run $(RUN)
 ```
 
-هدف `register`: مدل یک run را ثبت می‌کند و `@challenger` می‌گذارد. مقدار `RUN` را موقع اجرا می‌دهید: `make register RUN=1a2b3c4d`. اگر `RUN` خالی بماند، `argparse` خطای `expected one argument` می‌دهد.
+Target `register`: registers the model of a run and puts `@challenger` on it. You give the `RUN` value when you run it: `make register RUN=1a2b3c4d`. If `RUN` is empty, `argparse` gives the error `expected one argument`.
 
 ```makefile
 promote:
 	uv run python -m churn.registry promote
 ```
 
-هدف `promote`: gate را روی challenger اجرا می‌کند و اگر قبول شد `@champion` را منتقل می‌کند. اگر gate رد کند، exit code برابر ۱ است و `make` خطا نشان می‌دهد.
+Target `promote`: runs the gate on the challenger and, if it passes, moves `@champion`. If the gate rejects, the exit code is 1 and `make` shows an error.
 
 ```makefile
 models:
 	uv run python -m churn.registry show
 ```
 
-هدف `models`: جدول نسخه‌های `churn` را با metricها، نتیجه‌ی gate و aliasها چاپ می‌کند.
+Target `models`: prints the table of `churn` versions with metrics, the gate result and aliases.
 
 ```makefile
 predict:
 	uv run python scripts/predict_champion.py
 ```
 
-هدف `predict`: مدل `@champion` را لود می‌کند و برای ۵ ردیف تست پیش‌بینی می‌گیرد.
+Target `predict`: loads the `@champion` model and predicts 5 test rows.
 
-خط `.PHONY` به `make` می‌گوید این اسم‌ها فایل نیستند و همیشه باید اجرا شوند. توجه: جلوی خط‌های دستور داخل هر هدف باید یک کاراکتر TAB باشد، نه فاصله.
+The `.PHONY` line tells `make` that these names are not files and must always run. Note: the command lines inside each target must start with one TAB character, not spaces.
 
 ---
 
-## پرسش‌هایی برای فکر کردن
+## Questions to think about
 
-1. چرا `register` فقط `@challenger` را می‌گذارد و کار گذاشتن `@champion` را به `promote` سپرده‌ایم؟ اگر یک تابع هر دو کار را می‌کرد چه خطری داشت؟
-2. چرا تابع `gate` عمداً به MLflow وصل نیست؟ این انتخاب چه فایده‌ای در تست کردن دارد؟
-3. اگر `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD` تنظیم نشده باشد و نگهبان `check_download_setting` وجود نداشت، دانشجو چه چیزی می‌دید و چقدر طول می‌کشید تا بفهمد مشکل چیست؟
-
-</div>
+1. Why does `register` put only `@challenger`, and leave the job of putting `@champion` to `promote`? What would be the danger if one function did both?
+2. Why is the `gate` function deliberately not connected to MLflow? What is the benefit of this choice for testing?
+3. If `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD` is not set and the `check_download_setting` guard did not exist, what would a student see, and how long would it take them to understand the problem?

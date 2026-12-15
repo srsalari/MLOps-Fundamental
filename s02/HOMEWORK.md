@@ -1,31 +1,29 @@
-<div dir="rtl">
+# Session 2 Homework
 
-# تکلیف جلسه‌ی ۲
-
-مهلت: پیش از شروع جلسه‌ی ۳. همه‌ی کارها روی یک شاخه‌ی تازه و با یک Pull Request وارد `main` شوند.
+Deadline: before Session 3 starts. All the work goes into `main` from a new branch, through one Pull Request.
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/homework-2
 ```
 
-## ۱. یک آزمون دیگر بنویسید
+## 1. Write one more test
 
-یک آزمون پنجم به `tests/test_data.py` اضافه کنید. یکی از این دو را انتخاب کنید:
+Add a fifth test to `tests/test_data.py`. Choose one of these two:
 
-- **نرخ ریزش در بازه‌ی مجاز:** میانگین ستون `churn` در داده‌ی ساخته‌شده عددی بین ۰ و ۱ است و هیچ‌کدام از دو مقدار ۰ و ۱ غایب نیست.
-- **مقادیر مجاز یک ستون:** ستون `tenure_months` هیچ مقدار منفی ندارد.
+- **Churn rate in the allowed range:** the mean of the `churn` column in the generated data is a number between 0 and 1, and neither of the values 0 and 1 is missing.
+- **Allowed values of a column:** the `tenure_months` column has no negative value.
 
 ```bash
 uv run pytest -q
 ```
 
-انتظار: `5 passed`.
+Expected: `5 passed`.
 
-یادآوری: آزمونی مثل «ROC-AUC بالاتر از ۰٫۸۵ باشد» ننویسید. آن ارزیابی مدل است، نه آزمون واحد.
+Reminder: do not write a test like "ROC-AUC must be above 0.85". That is model evaluation, not a unit test.
 
-## ۲. هدف‌های `lint` و `test` را به Makefile اضافه کنید
+## 2. Add the `lint` and `test` targets to the Makefile
 
-این دو هدف را به `Makefile` اضافه کنید و نامشان را به خط `.PHONY` هم بیفزایید. خط‌های دستور باید با **TAB** شروع شوند، نه فاصله:
+Add these two targets to the `Makefile` and also add their names to the `.PHONY` line. The command lines must start with a **TAB**, not spaces:
 
 ```makefile
 lint:
@@ -40,18 +38,18 @@ test:
 make lint && make test
 ```
 
-اگر خطای `missing separator` گرفتید، خط دستور با فاصله شروع شده است.
+If you get a `missing separator` error, a command line starts with spaces.
 
-## ۳. بخش Contributing را به README اضافه کنید
+## 3. Add a Contributing section to the README
 
-در `README.md` پروژه بخشی به نام `Contributing` بنویسید که قراردادهای تیم را بگوید، در چهار تا شش خط:
+In the project's `README.md`, write a section named `Contributing` that states the team's conventions, in four to six lines:
 
-- نام‌گذاری شاخه‌ها (`feature/...`، `fix/...`، `docs/...`)
-- قالب پیام commit (Conventional Commits، با یک مثال)
-- چک‌لیست Pull Request (آزمون‌ها سبز، متریک قبل و بعد در توضیح، بدون داده و مدل و رمز)
-- دستورهایی که پیش از push باید اجرا شوند (`make lint` و `make test`)
+- Branch naming (`feature/...`, `fix/...`, `docs/...`)
+- Commit message format (Conventional Commits, with one example)
+- Pull Request checklist (tests green, metrics before and after in the description, no data, models or secrets)
+- Commands to run before pushing (`make lint` and `make test`)
 
-## ۴. Pull Request و ارسال
+## 4. Pull Request and submission
 
 ```bash
 git add . && git commit -m "test: add data test, lint/test targets and contributing guide"
@@ -61,38 +59,38 @@ git add . && git commit -m "test: add data test, lint/test targets and contribut
 git push -u origin feature/homework-2
 ```
 
-در Gitea Pull Request بسازید و Merge کنید، بعد:
+In Gitea, create a Pull Request and merge it, then:
 
 ```bash
 git switch main && git pull
 ```
 
-## برای مدرس بفرستید
+## Send to the instructor
 
-1. خروجی این دستور:
+1. The output of this command:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s02
 ```
 
-2. خروجی `git log --oneline | head -8`
-3. یک جمله: کدام hook بیشتر جلوی commit شما را گرفت و چرا؟
+2. The output of `git log --oneline | head -8`
+3. One sentence: which hook blocked your commits the most, and why?
 
-## برای جلسه‌ی ۳
+## For Session 3
 
-<bdi dir="rtl">Docker و Gitea را روشن نگه دارید؛ جلسه‌ی ۳ با Docker شروع می‌شود و توضیح می‌دهد پشت دستور `docker compose up -d gitea` چه اتفاقی می‌افتاد.</bdi>
+Keep Docker and Gitea running; Session 3 starts with Docker and explains what was happening behind the command `docker compose up -d gitea`.
 
-### سه image جلسه‌ی ۳ را از الان بگیرید
+### Download the three Session 3 images now
 
-کلاس جلسه‌ی ۳ اینترنت ندارد، پس این سه image را **پیش از کلاس و با اینترنت** بگیرید (image مثل فایل نصب است: یک بار دانلود می‌شود و بعد بدون اینترنت اجرا می‌شود). نصب و راه‌اندازی SeaweedFS کار خود جلسه‌ی ۳ است؛ اینجا فقط دانلود می‌کنید.
+The Session 3 class has no internet, so download these three images **before class, while you have internet** (an image is like an installer file: you download it once, and then it runs without internet). Installing and starting SeaweedFS is part of Session 3 itself; here you only download.
 
-| image | در جلسه‌ی ۳ برای چه |
+| Image | What it is for in Session 3 |
 | --- | --- |
-| `chrislusf/seaweedfs:4.45` | ذخیره‌ساز شیء سازگار با S3 |
-| `nginx:1.28-alpine` | تمرین container و پورت |
-| `python:3.12-slim-bookworm` | تمرین volume و اجرای پایتون داخل container |
+| `chrislusf/seaweedfs:4.45` | S3-compatible object storage |
+| `nginx:1.28-alpine` | Container and port exercise |
+| `python:3.12-slim-bookworm` | Volume exercise and running Python inside a container |
 
-هر دستور را جدا بزنید (کاربران Windows داخل Ubuntu در WSL، نه PowerShell):
+Run each command separately (Windows users: inside Ubuntu in WSL, not PowerShell):
 
 ```bash
 docker pull chrislusf/seaweedfs:4.45
@@ -106,34 +104,32 @@ docker pull nginx:1.28-alpine
 docker pull python:3.12-slim-bookworm
 ```
 
-انتظار: هر دستور با خطی که با `Status:` شروع می‌شود تمام شود؛ یا `Downloaded newer image for ...` (بار اول، روی هم حدود ۲۵۰ مگابایت) یا `Image is up to date for ...` (اگر از قبل داشتید). هر دو درست است.
+Expected: each command ends with a line that starts with `Status:`; either `Downloaded newer image for ...` (the first time, about 250 MB in total) or `Image is up to date for ...` (if you already had it). Both are fine.
 
-اگر اینترنت کند است یا Docker Hub در دسترس نیست، از بسته‌ی آفلاین دوره استفاده کنید (لینک را مدرس می‌دهد):
+If your internet is slow or Docker Hub is not reachable, use the course offline pack (the instructor gives you the link):
 
 ```bash
 ~/mlops-lab/scripts/install-session-pack.sh s03
 ```
 
-بررسی کنید که چهار image (همراه `gitea` از جلسه‌ی ۲) روی لپ‌تاپ هست:
+Check that the four images (including `gitea` from Session 2) are on your laptop:
 
 ```bash
 docker images | grep -E "nginx|python|seaweedfs|gitea"
 ```
 
-انتظار: چهار ردیف با `chrislusf/seaweedfs:4.45`، `gitea/gitea:1.27.3`، `nginx:1.28-alpine` و `python:3.12-slim-bookworm`.
+Expected: four rows with `chrislusf/seaweedfs:4.45`, `gitea/gitea:1.27.3`, `nginx:1.28-alpine` and `python:3.12-slim-bookworm`.
 
 ```bash
 ~/mlops-lab/scripts/preflight.sh s03
 ```
 
-انتظار: در بخش `[Lab images loaded]` چهار `PASS` و در خط آخر `READY for session 3` (همراه تعداد هشدارها؛ بخش `[Later sessions]` فقط اطلاع است). اگر خطی `FAIL` بود، راه‌حل زیر همان خط (بعد از `->`) نوشته شده است.
+Expected: four `PASS` lines in the `[Lab images loaded]` section and `READY for session 3` on the last line (with the number of warnings; the `[Later sessions]` section is for information only). If a line says `FAIL`, the fix is written under that line (after `->`).
 
-| نشانه | راه‌حل |
+| Symptom | Fix |
 | --- | --- |
-| `Cannot connect to the Docker daemon` | macOS: Docker Desktop را باز کنید یا `colima start`؛ Ubuntu و WSL: `sudo systemctl start docker` |
-| `toomanyrequests` یا قطع شدن دانلود | چند دقیقه بعد دوباره امتحان کنید، یا بسته‌ی آفلاین |
-| `no space left on device` | با `docker system df` ببینید چه چیزی جا گرفته و فقط image‌های قدیمی خودتان را پاک کنید |
+| `Cannot connect to the Docker daemon` | macOS: open Docker Desktop or run `colima start`; Ubuntu and WSL: `sudo systemctl start docker` |
+| `toomanyrequests` or the download is interrupted | Try again in a few minutes, or use the offline pack |
+| `no space left on device` | Use `docker system df` to see what takes the space, and delete only your own old images |
 
-برای DVC امروز کاری لازم نیست؛ در جلسه‌ی ۴ داخل خود پروژه نصب می‌شود.
-
-</div>
+Nothing is needed for DVC today; it is installed inside the project itself in Session 4.

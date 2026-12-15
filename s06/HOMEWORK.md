@@ -1,8 +1,6 @@
-<div dir="rtl">
+# Session 6 Homework
 
-# تکلیف جلسه‌ی ۶
-
-مهلت: پیش از شروع جلسه‌ی ۷. همه‌ی کارها روی یک شاخه‌ی تازه و با یک Pull Request وارد `main` شوند.
+Deadline: before Session 7 starts. All the work goes into `main` on one new branch with one Pull Request.
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/homework-6
@@ -12,62 +10,62 @@ cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/ho
 set -a; source .env; set +a
 ```
 
-سرور MLflow باید روشن باشد (`curl -s http://localhost:5050/health` جواب `OK` بدهد).
+The MLflow server must be running (`curl -s http://localhost:5050/health` answers `OK`).
 
-## ۱. دو metric تازه ثبت کنید
+## 1. Log two new metrics
 
-متریک‌های `precision` و `recall` را به تابع `score` در `src/churn/evaluate.py` اضافه کنید (از `sklearn.metrics`). شرط‌ها:
+Add the metrics `precision` and `recall` to the function `score` in `src/churn/evaluate.py` (from `sklearn.metrics`). Requirements:
 
-- هر دو باید در `metrics.json` بنویسند و به‌صورت metric در MLflow ثبت شوند (نیازی به تغییر `log_run` نیست؛ ببینید چرا).
-- با آستانه‌ی `eval.threshold` حساب شوند، مثل `f1`.
-- آزمون `test_evaluate_returns_metric_keys` در `tests/test_pipeline.py` را با کلیدهای تازه به‌روز کنید.
-- <bdi dir="rtl">`ruff` و `pytest` سبز بمانند.</bdi>
+- Both must be written to `metrics.json` and logged as metrics in MLflow (you do not need to change `log_run`; see why).
+- They must be computed with the threshold `eval.threshold`, like `f1`.
+- Update the test `test_evaluate_returns_metric_keys` in `tests/test_pipeline.py` with the new keys.
+- `ruff` and `pytest` must stay green.
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 ```
 
-پیش از اجرا یک بار `uv run dvc status` بزنید و ببینید کدام مرحله `changed` است.
+Before you run, run `uv run dvc status` once and see which stage is `changed`.
 
 ```bash
 uv run dvc repro
 ```
 
-## ۲. سه run قابل‌مقایسه بسازید
+## 2. Create three comparable runs
 
-پارامتری را انتخاب کنید که **در تکلیف جلسه‌ی ۵ اضافه کردید** (مثل `train.class_weight` یا `train.solver`) و اگر نداشتید `eval.threshold`. با `dvc exp run -S` دست‌کم سه مقدار مختلف از آن را اجرا کنید؛ بین آزمایش‌ها به حالت commit‌شده برگردید (دستور برگشت در راهنمای آزمایشگاه، گام ۴ است). مقدار پایه هم باید یک run داشته باشد.
+Choose the parameter that you **added in the Session 5 homework** (like `train.class_weight` or `train.solver`), or `eval.threshold` if you do not have one. With `dvc exp run -S`, run at least three different values of it; between experiments, go back to the committed state (the go-back command is in Step 4 of the lab guide). The base value must also have a run.
 
 ```bash
 make runs
 ```
 
-در UI (حالت **Model training**، experiment `churn`) این سه run و run پایه را با **Compare** کنار هم ببینید.
+In the UI (**Model training** mode, experiment `churn`), look at these three runs and the base run side by side with **Compare**.
 
-## ۳. مدل ثبت‌شده را از MLflow بخوانید
+## 3. Read the logged model from MLflow
 
-یک اسکریپت کوچک `scripts/predict_from_mlflow.py` بنویسید که:
+Write a small script `scripts/predict_from_mlflow.py` that:
 
-1. مدل بهترین run شما (بر اساس `f1`) را از MLflow بخواند. راهنما: در UI در صفحه‌ی run، بخش **Logged models**، شناسه‌ای که با `m-` شروع می‌شود؛ و تابع `mlflow.sklearn.load_model` با نشانی `models:/<شناسه>`؛
-2. پنج ردیف اول `data/processed/test.csv` (بدون ستون `churn`) را به آن بدهد و احتمال‌ها را چاپ کند.
+1. Loads the model of your best run (by `f1`) from MLflow. Hint: in the UI, on the run page, in the **Logged models** section, find the ID that starts with `m-`; and use the function `mlflow.sklearn.load_model` with the address `models:/<model-id>`;
+2. Gives it the first five rows of `data/processed/test.csv` (without the column `churn`) and prints the probabilities.
 
-اگر اجرا بدون خطا آویزان شد، بخش عیب‌یابی راهنمای آزمایشگاه را بخوانید و علتش را در گزارش بنویسید.
+If the run hangs without an error, read the Troubleshooting section of the lab guide and write the cause in your report.
 
-## ۴. گزارش در README پروژه
+## 4. A report in the project README
 
-بخشی به نام `MLflow` به `README.md` پروژه اضافه کنید:
+Add a section named `MLflow` to the project `README.md`:
 
-| run (نام در MLflow) | مقدار پارامتر | roc_auc | f1 | precision | recall |
+| run (name in MLflow) | parameter value | roc_auc | f1 | precision | recall |
 | --- | --- | --- | --- | --- | --- |
-| (پایه) |  |  |  |  |  |
+| (base) |  |  |  |  |  |
 |  |  |  |  |  |  |
 |  |  |  |  |  |  |
 |  |  |  |  |  |  |
 
-زیر جدول در سه یا چهار جمله بنویسید: کدام run را بهتر می‌دانید و چرا (فقط به یک metric تکیه نکنید)؛ و اینکه کدام فایل‌ها برای هر run روی `s3://mlflow` ذخیره شده‌اند.
+Below the table, write three or four sentences: which run you think is better and why (do not rely on only one metric); and which files are stored on `s3://mlflow` for each run.
 
-## ۵. commit و push
+## 5. Commit and push
 
-بهترین آزمایش را با `dvc exp apply` به پوشه‌ی کار بیاورید.
+Bring the best experiment into the working folder with `dvc exp apply`.
 
 ```bash
 git add . && git commit -m "feat: log precision/recall and compare runs in MLflow"
@@ -77,23 +75,21 @@ git add . && git commit -m "feat: log precision/recall and compare runs in MLflo
 git push -u origin feature/homework-6
 ```
 
-در Gitea Pull Request بسازید و Merge کنید، بعد:
+Create a Pull Request in Gitea and merge it, then run:
 
 ```bash
 git switch main && git pull && uv run dvc checkout
 ```
 
-## برای مدرس بفرستید
+## Send to the instructor
 
-1. خروجی این دستور:
+1. The output of this command:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s06
 ```
 
-2. خروجی `make runs`
-3. جدول بخش `MLflow` و جملات زیر آن
-4. خروجی اسکریپت `predict_from_mlflow.py`
-5. یک جمله: چرا بعضی اجراهای `dvc repro` یا `dvc exp run` run تازه‌ای در MLflow نساختند؟
-
-</div>
+2. The output of `make runs`
+3. The table of the `MLflow` section and the sentences below it
+4. The output of the script `predict_from_mlflow.py`
+5. One sentence: why did some `dvc repro` or `dvc exp run` executions not create a new run in MLflow?

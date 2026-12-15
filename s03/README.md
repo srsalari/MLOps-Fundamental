@@ -1,93 +1,91 @@
-<div dir="rtl" style="font-family: 'Vazirmatn', 'IRANSansX', Tahoma, sans-serif;">
+# Session 3 Lab — Docker Basics and Object Storage (SeaweedFS S3)
 
-# آزمایشگاه جلسه‌ی ۳ — مبانی Docker و ذخیره‌ساز شیء (SeaweedFS S3)
+In this lab you try Docker by hand (image, container, port, volume), start the SeaweedFS service with Docker Compose, create two buckets named `dvc` and `mlflow` with the AWS CLI, and upload and download the `churn.csv` file. Session 4 (DVC) and Session 6 (MLflow) work on this same storage.
 
-در این آزمایشگاه Docker را با دست امتحان می‌کنید (image، container، port، volume)، سرویس SeaweedFS را با Docker Compose روشن می‌کنید، با AWS CLI دو bucket به نام‌های `dvc` و `mlflow` می‌سازید و فایل `churn.csv` را بالا و پایین می‌برید. جلسه‌ی ۴ (DVC) و جلسه‌ی ۶ (MLflow) روی همین انبار کار می‌کنند.
+Approximate time: 75 minutes.
 
-زمان تقریبی: ۷۵ دقیقه.
+## Before you start
 
-## پیش از شروع
-
-۱. پروژه‌ی جلسه‌ی ۲ سالم باشد: پوشه‌ی `~/work/churn-mlops`، چهار آزمون سبز، tag نسخه‌ی `v0.1.0` و مخزن روی Gitea.
-۲. Docker Desktop (یا Colima) روشن باشد و حافظه‌ی آن دست‌کم ۸ گیگابایت باشد.
-۳. مخزن دوره را به‌روز کنید:
+1. Your Session 2 project works: the `~/work/churn-mlops` folder, four passing tests, the version tag `v0.1.0` and the repo on Gitea.
+2. Docker Desktop (or Colima) is running and has at least 8 GB of memory.
+3. Update the course repo:
 
 ```bash
 git -C ~/mlops-lab pull
 ```
 
-۴. فایل `.env` کنار `docker-compose.yml` باشد (در جلسه‌ی ۲ ساخته شد):
+4. The `.env` file is next to `docker-compose.yml` (it was created in Session 2):
 
 ```bash
 ls ~/mlops-lab/compose/.env
 ```
 
-انتظار: خود نام فایل چاپ شود. اگر `No such file` دیدید:
+Expected: the file name itself is printed. If you see `No such file`:
 
 ```bash
 cp ~/mlops-lab/compose/.env.example ~/mlops-lab/compose/.env
 ```
 
-۵. آماده بودن لپ‌تاپ را بسنجید:
+5. Check that your laptop is ready:
 
 ```bash
 ~/mlops-lab/scripts/preflight.sh s03
 ```
 
-انتظار: آخرین خط `READY for session 3` باشد. اگر `WARN` درباره‌ی پورت دیدید، یعنی برنامه یا کانتینر دیگری آن پورت را گرفته؛ نام آن در همان خط آمده و باید آن را متوقف کنید. بخش `[Later sessions]` فقط ابزارهای جلسه‌های بعدی را نشان می‌دهد و در نتیجه اثری ندارد. اگر `FAIL` دیدید، راه حل در انتهای همان خط نوشته شده است.
+Expected: the last line is `READY for session 3`. If you see a `WARN` about a port, another program or container is using that port; its name is on the same line and you must stop it. The `[Later sessions]` section only shows tools for later sessions and does not affect the result. If you see `FAIL`, the fix is written at the end of that line.
 
-۶. چهار image امروز روی لپ‌تاپ باشد (`seaweedfs`، `gitea`، `nginx` و `python`):
+6. The four images for today are on your laptop (`seaweedfs`, `gitea`, `nginx` and `python`):
 
 ```bash
 docker images | grep -E "nginx|python|seaweedfs|gitea"
 ```
 
-باید `nginx 1.28-alpine` و `python 3.12-slim-bookworm` را هم ببینید. در کلاس اینترنت نیست؛ اگر نبودند از بسته‌ی دوره با `docker load` بارگذاری می‌شوند (مدرس کمک می‌کند).
+You should also see `nginx 1.28-alpine` and `python 3.12-slim-bookworm`. There is no internet in class; if they are missing, load them from the course pack with `docker load` (the instructor will help).
 
-۷. پورت‌های ۸۳۳۳، ۹۳۳۳، ۸۸۸۸، ۸۰۸۱ و ۸۰۸۲ روی لپ‌تاپ آزاد باشد. پورت ۸۰۸۰ را امروز نمی‌گیریم؛ برای ingress جلسه‌های Kubernetes رزرو است.
+7. Ports 8333, 9333, 8888, 8081 and 8082 are free on your laptop. We do not use port 8080 today; it is reserved for the ingress in the Kubernetes sessions.
 
-گام‌های ۱ تا ۳ به پروژه‌ی `churn-mlops` نیاز ندارند و فقط Docker لازم است. گام‌های ۴ و ۵ داخل `~/work/churn-mlops` اجرا می‌شوند. دانشجوهای Windows همه‌ی دستورها را داخل WSL Ubuntu اجرا کنند، نه PowerShell، و پوشه‌ها را داخل فایل‌سیستم WSL (مثل `~/work`) بسازند، نه در `/mnt/c`.
+Steps 1 to 3 do not need the `churn-mlops` project; they only need Docker. Steps 4 and 5 run inside `~/work/churn-mlops`. Windows students run all commands inside WSL Ubuntu, not PowerShell, and create folders inside the WSL file system (such as `~/work`), not in `/mnt/c`.
 
-## مفهوم‌ها در یک نگاه
+## Concepts at a glance
 
-| معنی | واژه |
+| Term | Meaning |
 | --- | --- |
-| دستورپخت و مواد یک برنامه؛ فقط‌خواندنی است و عوض نمی‌شود | image |
-| جعبه‌ای که از روی یک image روشن شده و کار می‌کند؛ با `rm` از بین می‌رود | container |
-| `-p 8081:80` یعنی پورت ۸۰۸۱ لپ‌تاپ به پورت ۸۰ داخل کانتینر وصل شود؛ چپ همیشه لپ‌تاپ است، راست کانتینر | port mapping |
-| نشان دادن یک پوشه‌ی لپ‌تاپ داخل کانتینر؛ با `:ro` فقط خواندنی است | bind mount |
-| قمقمه‌ی جدای Docker برای داده؛ با حذف کانتینر نمی‌رود | volume |
-| فایل `docker-compose.yml` مثل برگه‌ی سفارش است: چه image، کدام پورت، کدام volume | Docker Compose |
-| انبار شیء: هر فایل یک «شیء» با یک «کلید» است، داخل یک bucket | S3 |
-| بالاترین سطح پوشه در S3؛ ما دو تا می‌سازیم: `dvc` و `mlflow` | bucket |
-| نشانی انبار؛ برای ما `http://localhost:8333` (`--endpoint-url`) | endpoint |
-| اثر انگشت فایل؛ دو فایل با اثر انگشت یکسان یک فایل‌اند | checksum |
+| image | The recipe and ingredients of a program; it is read-only and does not change |
+| container | A box started from an image and running; it disappears with `rm` |
+| port mapping | `-p 8081:80` connects port 8081 of your laptop to port 80 inside the container; the left side is always the laptop, the right side is the container |
+| bind mount | Showing a folder of your laptop inside the container; with `:ro` it is read-only |
+| volume | A separate Docker "flask" for data; it does not go away when the container is removed |
+| Docker Compose | The `docker-compose.yml` file is like an order form: which image, which port, which volume |
+| S3 | Object storage: each file is an "object" with a "key", inside a bucket |
+| bucket | The top-level folder in S3; we create two: `dvc` and `mlflow` |
+| endpoint | The address of the storage; for us `http://localhost:8333` (`--endpoint-url`) |
+| checksum | The fingerprint of a file; two files with the same fingerprint are the same file |
 
-سه پورت SeaweedFS: ۸۳۳۳ برای S3، ۹۳۳۳ صفحه‌ی مدیریتی Master، ۸۸۸۸ صفحه‌ی Filer.
+The three SeaweedFS ports: 8333 for S3, 9333 for the Master admin page, 8888 for the Filer page.
 
-## نتیجه‌ی نهایی
+## End result
 
-- SeaweedFS در وضعیت `healthy` و پورت ۸۳۳۳ پاسخ‌گو
-- دو bucket به نام `dvc` و `mlflow`
-- فایل `churn.csv` بالا رفته و برگشته، با checksum یکسان
-- داده بعد از `docker compose down` و `up` هنوز هست
-- فایل `.env.example` در Git، فایل `.env` بیرون از Git، و یک Pull Request ادغام‌شده
+- SeaweedFS is `healthy` and port 8333 answers
+- Two buckets named `dvc` and `mlflow`
+- The `churn.csv` file was uploaded and downloaded back, with the same checksum
+- The data is still there after `docker compose down` and `up`
+- The `.env.example` file is in Git, the `.env` file is outside Git, and one Pull Request is merged
 
-## فایل‌های این پوشه
+## Files in this folder
 
-این جلسه فایل آماده‌ای برای کپی ندارد؛ همه‌چیز را خودتان می‌سازید. تنها فایل تازه‌ی پروژه `.env.example` است که در گام ۴ می‌نویسید.
+This session has no ready-made file to copy; you build everything yourself. The only new project file is `.env.example`, which you write in Step 4.
 
-| کار | کجا | فایل |
+| File | Destination in project | Purpose |
 | --- | --- | --- |
-| سرویس SeaweedFS (از قبل هست؛ تغییرش ندهید) | `~/mlops-lab/compose/` | `docker-compose.yml` |
-| نمونه‌ی تنظیمات S3 با `CHANGE_ME`؛ در Git می‌رود | ریشه‌ی `~/work/churn-mlops` | `.env.example` |
-| تنظیمات واقعی با کلید؛ هرگز در Git نمی‌رود | ریشه‌ی `~/work/churn-mlops` | `.env` |
+| `docker-compose.yml` | `~/mlops-lab/compose/` | The SeaweedFS service (already there; do not change it) |
+| `.env.example` | Root of `~/work/churn-mlops` | An example of the S3 settings with `CHANGE_ME`; it goes into Git |
+| `.env` | Root of `~/work/churn-mlops` | The real settings with keys; it never goes into Git |
 
 ---
 
-## گام ۱ — اولین کانتینرها (۱۲ دقیقه)
+## Step 1 — The first containers (12 min)
 
-اول بسنجید Docker روشن است و نسخه‌ها را ببینید:
+First check that Docker is running and see the versions:
 
 ```bash
 docker version -f '{{.Server.Version}}'
@@ -101,45 +99,45 @@ docker compose version
 docker images
 ```
 
-پایتونی که داخل کانتینر چاپ می‌شود با پایتون لپ‌تاپ شما جداست؛ یعنی محیط ایزوله:
+The Python printed from inside the container is separate from the Python on your laptop; this is an isolated environment:
 
 ```bash
 docker run --rm python:3.12-slim-bookworm python -c "import sys; print(sys.version)"
 ```
 
-انتظار (نسخه‌ی دقیق ممکن است کمی فرق کند):
+Expected (the exact version may differ slightly):
 
 ```
 3.12.15 (main, Oct  6 2026, 02:08:14) [GCC 12.2.0]
 ```
 
-یک وب‌سرور nginx روشن کنید. `-d` یعنی در پس‌زمینه، `--name web` یعنی نام کانتینر `web` باشد:
+Start an nginx web server. `-d` means in the background, and `--name web` means the container is named `web`:
 
 ```bash
 docker run -d --name web -p 8081:80 nginx:1.28-alpine
 ```
 
-انتظار: یک شناسه‌ی طولانی چاپ می‌شود.
+Expected: a long ID is printed.
 
 ```bash
 docker ps
 ```
 
-انتظار: خط `web` با `Up ... seconds` و ستون `PORTS` که `8081->80/tcp` دارد.
+Expected: a `web` line with `Up ... seconds` and a `PORTS` column that has `8081->80/tcp`.
 
 ```bash
 curl -sI localhost:8081 | head -1
 ```
 
-انتظار:
+Expected:
 
 ```
 HTTP/1.1 200 OK
 ```
 
-(اگر `curl` ندارید، `http://localhost:8081` را در مرورگر باز کنید.)
+(If you do not have `curl`, open `http://localhost:8081` in your browser.)
 
-لاگ و اجرای یک دستور داخل کانتینر:
+Logs, and running a command inside the container:
 
 ```bash
 docker logs web
@@ -149,9 +147,9 @@ docker logs web
 docker exec web nginx -v
 ```
 
-انتظار: `nginx version: nginx/1.28.3`
+Expected: `nginx version: nginx/1.28.3`
 
-حالا کانتینر را متوقف و بعد حذف کنید و بعد از هر کدام فهرست را ببینید:
+Now stop the container, then remove it, and look at the list after each one:
 
 ```bash
 docker stop web
@@ -161,7 +159,7 @@ docker stop web
 docker ps -a
 ```
 
-انتظار: کانتینر `web` با وضعیت `Exited (0)` هنوز در فهرست است. `stop` یعنی خاموش کردن، نه پاک کردن.
+Expected: the `web` container with status `Exited (0)` is still in the list. `stop` means switching off, not deleting.
 
 ```bash
 docker rm web
@@ -171,15 +169,15 @@ docker rm web
 docker ps -a
 ```
 
-انتظار: فهرست خالی است (فقط سطر عنوان‌ها).
+Expected: the list is empty (only the header row).
 
-> برای `stop` و `rm` همیشه نام کامل کانتینر را بنویسید. Docker پیشوند شناسه را هم می‌پذیرد و یک حرف ممکن است کانتینر دیگری را پاک کند.
+> For `stop` and `rm`, always write the full container name. Docker also accepts an ID prefix, and a single letter may delete a different container.
 
-## گام ۲ — آزمایش پورت و volume (۱۳ دقیقه)
+## Step 2 — Port and volume experiments (13 min)
 
-### الف) دو کانتینر روی یک پورت
+### a) Two containers on one port
 
-پورت لپ‌تاپ مثل شماره‌ی تلفن است: دو نفر نمی‌توانند یک شماره را داشته باشند.
+A laptop port is like a phone number: two people cannot have the same number.
 
 ```bash
 docker run -d --name web1 -p 8081:80 nginx:1.28-alpine
@@ -189,7 +187,7 @@ docker run -d --name web1 -p 8081:80 nginx:1.28-alpine
 docker run -d --name web2 -p 8081:80 nginx:1.28-alpine
 ```
 
-انتظار: خطای `Bind for 0.0.0.0:8081 failed: port is already allocated`. این خطا درست و مورد انتظار است.
+Expected: the error `Bind for 0.0.0.0:8081 failed: port is already allocated`. This error is correct and expected.
 
 ```bash
 docker run -d --name web3 -p 8082:80 nginx:1.28-alpine
@@ -199,15 +197,15 @@ docker run -d --name web3 -p 8082:80 nginx:1.28-alpine
 docker ps -a
 ```
 
-انتظار: `web1` و `web3` با `Up` و `web2` با وضعیت `Created`. کانتینر `web2` با وجود خطا باقی مانده و باید پاک شود:
+Expected: `web1` and `web3` with `Up`, and `web2` with status `Created`. The `web2` container stayed even though it failed, and must be removed:
 
 ```bash
 docker rm -f web1 web2 web3
 ```
 
-### ب) bind mount
+### b) Bind mount
 
-یک صفحه‌ی ساده روی لپ‌تاپ بسازید:
+Create a simple page on your laptop:
 
 ```bash
 mkdir -p ~/work/s03 && cd ~/work/s03 && mkdir site
@@ -217,7 +215,7 @@ mkdir -p ~/work/s03 && cd ~/work/s03 && mkdir site
 echo '<h1>hello</h1>' > site/index.html
 ```
 
-پوشه‌ی `site` را فقط‌خواندنی (`:ro`) داخل nginx بگذارید. مسیر باید مطلق باشد، به همین دلیل `$PWD` نوشته شده است:
+Mount the `site` folder read-only (`:ro`) inside nginx. The path must be absolute, which is why `$PWD` is used:
 
 ```bash
 docker run -d --name demo2 -p 8081:80 \
@@ -228,15 +226,15 @@ docker run -d --name demo2 -p 8081:80 \
 curl -s localhost:8081
 ```
 
-انتظار: `<h1>hello</h1>` (همان فایل لپ‌تاپ شما). در مرورگر هم `http://localhost:8081` را باز کنید.
+Expected: `<h1>hello</h1>` (the same file from your laptop). Also open `http://localhost:8081` in your browser.
 
-حالا بخواهید داخل کانتینر چیزی بنویسید:
+Now try to write something inside the container:
 
 ```bash
 docker exec demo2 sh -c 'echo x > /usr/share/nginx/html/new.txt'
 ```
 
-انتظار:
+Expected:
 
 ```
 sh: can't create /usr/share/nginx/html/new.txt: Read-only file system
@@ -246,9 +244,9 @@ sh: can't create /usr/share/nginx/html/new.txt: Read-only file system
 docker rm -f demo2
 ```
 
-### پ) داده با volume و بدون volume
+### c) Data with and without a volume
 
-کانتینر مثل لیوان یک‌بارمصرف است؛ هرچه داخلش بریزید با `rm` می‌رود. اول بدون volume (نام را دقیقاً `demo1` بگذارید):
+A container is like a disposable cup; whatever you pour in is gone after `rm`. First without a volume (name it exactly `demo1`):
 
 ```bash
 docker run --name demo1 python:3.12-slim-bookworm \
@@ -263,13 +261,13 @@ docker rm demo1
 docker run --rm python:3.12-slim-bookworm cat /data/note.txt
 ```
 
-انتظار:
+Expected:
 
 ```
 cat: /data/note.txt: No such file or directory
 ```
 
-داده با کانتینر رفت. حالا با volume (قمقمه‌ی جدا):
+The data went away with the container. Now with a volume (a separate flask):
 
 ```bash
 docker volume create notes
@@ -284,23 +282,23 @@ docker run --rm -v notes:/data python:3.12-slim-bookworm \
 docker run --rm -v notes:/data python:3.12-slim-bookworm cat /data/note.txt
 ```
 
-انتظار: `run-1`. کانتینرها هر دو پاک شده‌اند ولی داده مانده است.
+Expected: `run-1`. Both containers are gone, but the data stayed.
 
 ```bash
 docker volume ls
 ```
 
-انتظار: یک volume به نام `notes` با `DRIVER` برابر `local` (اگر volumeهای `mlops-lab_...` هم هست، به آن‌ها دست نزنید).
+Expected: one volume named `notes` with `DRIVER` equal to `local` (if there are also `mlops-lab_...` volumes, do not touch them).
 
 ```bash
 docker volume rm notes
 ```
 
-همین دلیل است که داده‌ی SeaweedFS و Gitea روی volume است، نه داخل کانتینر.
+This is why the SeaweedFS and Gitea data lives on a volume, not inside the container.
 
-## گام ۳ — SeaweedFS با Compose (۱۲ دقیقه)
+## Step 3 — SeaweedFS with Compose (12 min)
 
-دیروز Gitea را با یک دستور بالا آوردیم؛ امروز همان دستور را برای انبار فایل می‌زنیم. همیشه نام سرویس را بنویسید؛ `docker compose up` بدون نام همه‌ی سرویس‌ها از جمله MLflow را بالا می‌آورد که هنوز لازم نیست و حافظه می‌خورد.
+Last time we started Gitea with one command; today we use the same command for the file storage. Always write the service name; `docker compose up` without a name starts all services, including MLflow, which we do not need yet and which uses memory.
 
 ```bash
 cd ~/mlops-lab/compose
@@ -310,25 +308,25 @@ cd ~/mlops-lab/compose
 docker compose up -d seaweedfs
 ```
 
-انتظار: چهار خط `Creating`، `Created`، `Starting`، `Started` برای `seaweedfs`.
+Expected: four lines, `Creating`, `Created`, `Starting`, `Started`, for `seaweedfs`.
 
 ```bash
 docker compose ps
 ```
 
-بعد از حدود ۱۰ تا ۱۵ ثانیه ستون `STATUS` باید `Up ... (healthy)` شود. اگر هنوز `healthy` نیست ۳۰ ثانیه صبر کنید و دوباره بزنید.
+After about 10 to 15 seconds the `STATUS` column should become `Up ... (healthy)`. If it is not `healthy` yet, wait 30 seconds and run the command again.
 
 ```bash
 docker compose logs --tail 60 seaweedfs | grep S3
 ```
 
-انتظار: خطی که `Start Seaweed S3 API Server` و `at http port 8333` دارد. ممکن است یک خط خطا درباره‌ی `Failed to load IAM configuration` هم ببینید؛ برای این آزمایشگاه بی‌اثر است و S3 با کلیدهای ما کار می‌کند.
+Expected: a line with `Start Seaweed S3 API Server` and `at http port 8333`. You may also see an error line about `Failed to load IAM configuration`; it does not matter for this lab, and S3 works with our keys.
 
 ```bash
 curl -s localhost:9333/cluster/status
 ```
 
-انتظار:
+Expected:
 
 ```
 {"IsLeader":true,"Leader":"seaweedfs:9333.19333"}
@@ -338,19 +336,19 @@ curl -s localhost:9333/cluster/status
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8333
 ```
 
-انتظار: `403`. این عدد خطا نیست؛ یعنی S3 بالاست و بدون کلید اجازه نمی‌دهد. خطا آن وقت است که اصلاً جواب نگیرید.
+Expected: `403`. This number is not a problem; it means S3 is up and does not allow access without a key. A problem would be getting no answer at all.
 
-در مرورگر `http://localhost:9333` را باز کنید؛ صفحه‌ی Master باید `Leader` را پر نشان بدهد.
+Open `http://localhost:9333` in your browser; the Master page should show `Leader` filled in.
 
-## گام ۴ — S3 با AWS CLI (۱۶ دقیقه)
+## Step 4 — S3 with the AWS CLI (16 min)
 
-همه‌ی دستورهای این گام داخل پروژه‌ی خودتان اجرا می‌شوند. اول شاخه‌ی تازه:
+All commands in this step run inside your project. First, a new branch:
 
 ```bash
 cd ~/work/churn-mlops && git switch -c feature/s3-storage
 ```
 
-فایل `.env.example` را با ویرایشگر (`code .env.example` یا `nano`) بسازید. دقیقاً همین پنج خط، با `CHANGE_ME` (کلید واقعی اینجا ننویسید):
+Create the `.env.example` file with an editor (`code .env.example` or `nano`). Write exactly these five lines, with `CHANGE_ME` (do not write a real key here):
 
 ```text
 # Copy to .env  - never commit .env
@@ -360,15 +358,15 @@ AWS_SECRET_ACCESS_KEY=CHANGE_ME
 AWS_DEFAULT_REGION=us-east-1
 ```
 
-نام فایل دقیقاً `.env.example` است. فایل `.env.example` فقط یک نمونه است و در Git می‌رود. فایل `.env` واقعی با کلید است و هرگز commit نمی‌شود (از جلسه‌ی ۱ در `.gitignore` هست).
+The file name is exactly `.env.example`. The `.env.example` file is only an example and goes into Git. The real `.env` file holds the keys and is never committed (it has been in `.gitignore` since Session 1).
 
 ```bash
 cp .env.example .env
 ```
 
-حالا با ویرایشگر فایل `.env` را باز کنید و دو مقدار `CHANGE_ME` را با `S3_ACCESS_KEY` و `S3_SECRET_KEY` از فایل `~/mlops-lab/compose/.env` جایگزین کنید. این‌ها کلیدهای آزمایشگاهی‌اند. بعد از ذخیره، دقت کنید فاصله یا خط اضافه در انتهای مقدارها نیامده باشد.
+Now open the `.env` file in your editor and replace the two `CHANGE_ME` values with `S3_ACCESS_KEY` and `S3_SECRET_KEY` from the file `~/mlops-lab/compose/.env`. These are lab keys. After saving, make sure no extra space or line was added at the end of the values.
 
-ابزار AWS CLI را به‌عنوان وابستگی توسعه‌ی پروژه اضافه کنید (نسخه‌ی ثابت دوره):
+Add the AWS CLI as a development dependency of the project (the pinned course version):
 
 ```bash
 uv add --dev awscli==1.46.1
@@ -378,9 +376,9 @@ uv add --dev awscli==1.46.1
 uv run aws --version
 ```
 
-انتظار: خطی که با `aws-cli/1.46.1` شروع می‌شود. در `uv run` ممکن است پیام‌های `Building churn` یا `Installed 1 package` ببینید؛ طبیعی است.
+Expected: a line that starts with `aws-cli/1.46.1`. With `uv run` you may see messages like `Building churn` or `Installed 1 package`; this is normal.
 
-متغیرهای `.env` را در این ترمینال بارگذاری و یک میان‌بر به نام `s3` تعریف کنید. `--endpoint-url` همان نشانی انبار ماست؛ اگر ننویسید AWS CLI سراغ Amazon می‌رود، نه SeaweedFS ما:
+Load the `.env` variables in this terminal and define a shortcut named `s3`. `--endpoint-url` is the address of our storage; if you leave it out, the AWS CLI goes to Amazon, not to our SeaweedFS:
 
 ```bash
 set -a; source .env; set +a
@@ -390,21 +388,21 @@ set -a; source .env; set +a
 s3() { uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 "$@"; }
 ```
 
-> تابع `s3` با بستن ترمینال از بین می‌رود. در ترمینال تازه دو دستور بالا را دوباره بزنید.
+> The `s3` function disappears when you close the terminal. In a new terminal, run the two commands above again.
 
 ```bash
 s3 ls
 ```
 
-انتظار: چیزی چاپ نمی‌شود (فهرست اول خالی است).
+Expected: nothing is printed (the list is empty at first).
 
-دو bucket بسازید. نام را کپی کنید، تایپ نکنید؛ غلط تایپی در SeaweedFS بی‌صدا یک bucket تازه می‌سازد:
+Create two buckets. Copy the names, do not type them; a typo silently creates a new bucket in SeaweedFS:
 
 ```bash
 s3 mb s3://dvc && s3 mb s3://mlflow
 ```
 
-انتظار:
+Expected:
 
 ```
 make_bucket: dvc
@@ -415,22 +413,22 @@ make_bucket: mlflow
 s3 ls
 ```
 
-انتظار (زمان‌ها فرق می‌کند):
+Expected (the times will differ):
 
 ```
 2026-10-15 20:34:54 dvc
 2026-10-15 20:34:55 mlflow
 ```
 
-اگر فایل `data/raw/churn.csv` ندارید اول آن را بسازید (اگر دارید، این دستور لازم نیست):
+If you do not have the file `data/raw/churn.csv`, create it first (if you have it, this command is not needed):
 
 ```bash
 make data
 ```
 
-انتظار: خطی که با `wrote 5000 rows` شروع می‌شود.
+Expected: a line that starts with `wrote 5000 rows`.
 
-فایل را بالا ببرید و فهرست کنید:
+Upload the file and list it:
 
 ```bash
 s3 cp data/raw/churn.csv s3://dvc/raw/churn.csv
@@ -440,13 +438,13 @@ s3 cp data/raw/churn.csv s3://dvc/raw/churn.csv
 s3 ls s3://dvc/ --recursive
 ```
 
-انتظار (اندازه و زمان در سیستم شما ممکن است فرق کند؛ در آزمایش مدرس ۲۰۱۲۰۲ بایت بود):
+Expected (the size and time on your system may differ; in the instructor's test it was 201202 bytes):
 
 ```
 2026-10-15 20:35:00     201202 raw/churn.csv
 ```
 
-فایل را پایین بیاورید و با checksum ثابت کنید سالم برگشته. فایل پایین‌آمده را بیرون از پروژه (در `~/work`) می‌گذاریم تا وارد Git نشود:
+Download the file and prove with a checksum that it came back intact. We put the downloaded file outside the project (in `~/work`) so that it does not enter Git:
 
 ```bash
 s3 cp s3://dvc/raw/churn.csv ../churn-copy.csv
@@ -456,15 +454,15 @@ s3 cp s3://dvc/raw/churn.csv ../churn-copy.csv
 shasum -a 256 data/raw/churn.csv ../churn-copy.csv
 ```
 
-(در لینوکس و WSL اگر `shasum` نبود، `sha256sum` را بزنید.) انتظار: دو سطر که رشته‌ی hash در هر دو دقیقاً یکی است. مقدار hash به داده‌ی شما بستگی دارد؛ مهم یکسان بودن است.
+(On Linux and WSL, if `shasum` is missing, use `sha256sum`.) Expected: two lines where the hash string is exactly the same in both. The hash value depends on your data; what matters is that they are identical.
 
-در مرورگر `http://localhost:8888/buckets/` (صفحه‌ی Filer) را باز کنید؛ همان دو bucket را می‌بینید. یعنی همان شیء را از دو راه دیدیم.
+Open `http://localhost:8888/buckets/` (the Filer page) in your browser; you see the same two buckets. So we saw the same object in two ways.
 
-## گام ۵ — ماندگاری، نظافت و Pull Request (۲۰ دقیقه)
+## Step 5 — Persistence, cleanup and Pull Request (20 min)
 
-۵ دقیقه‌ی آخر همین گام «بررسی پایان کار» است.
+The last 5 minutes of this step are the Definition of Done check.
 
-### الف) داده بعد از down و up می‌ماند
+### a) The data stays after down and up
 
 ```bash
 cd ~/mlops-lab/compose
@@ -478,14 +476,14 @@ docker compose down
 docker volume ls
 ```
 
-انتظار: کانتینرها و شبکه‌ی `mlops-lab` پاک می‌شوند ولی دو volume مانده‌اند:
+Expected: the containers and the `mlops-lab` network are removed, but two volumes remain:
 
 ```
 mlops-lab_gitea-data
 mlops-lab_seaweedfs-data
 ```
 
-> هرگز `docker compose down -v` نزنید. گزینه‌ی `-v` volumeها را هم پاک می‌کند، یعنی هم داده‌ی SeaweedFS و هم مخزن‌های Gitea جلسه‌ی ۲.
+> Never run `docker compose down -v`. The `-v` option also deletes the volumes, which means both the SeaweedFS data and the Gitea repos from Session 2.
 
 ```bash
 docker compose up -d seaweedfs gitea
@@ -495,7 +493,7 @@ docker compose up -d seaweedfs gitea
 docker compose ps
 ```
 
-انتظار: هر دو سرویس `Up` و `seaweedfs` بعد از چند ثانیه `(healthy)`. صبر کنید `healthy` شود؛ در غیر این صورت دستور بعد خطای اتصال می‌دهد.
+Expected: both services `Up`, and `seaweedfs` `(healthy)` after a few seconds. Wait until it is `healthy`; otherwise the next command gives a connection error.
 
 ```bash
 cd ~/work/churn-mlops
@@ -513,17 +511,17 @@ s3() { uv run aws --endpoint-url "$S3_ENDPOINT_URL" s3 "$@"; }
 s3 ls s3://dvc/ --recursive
 ```
 
-انتظار: همان `raw/churn.csv` با همان اندازه برگشته است. داده ماند، چون volume هرگز پاک نشد.
+Expected: the same `raw/churn.csv` with the same size is back. The data stayed because the volume was never deleted.
 
-### ب) نظافت Git
+### b) Git cleanup
 
 ```bash
 git status --short
 ```
 
-انتظار: فایل `.env` در فهرست نیست؛ فقط `pyproject.toml`، `uv.lock` و `.env.example` (با علامت `??`) را می‌بینید.
+Expected: the `.env` file is not in the list; you see only `pyproject.toml`, `uv.lock` and `.env.example` (marked with `??`).
 
-اختیاری (۲ دقیقه) برای دیدن نگهبان: یک نسخه‌ی سالم از `.env.example` کنار بگذارید، کلید واقعی را در آن بریزید و commit کنید.
+Optional (2 minutes) to see the guard in action: set aside a good copy of `.env.example`, put the real key into it and commit.
 
 ```bash
 cp .env.example ~/work/env.example.good
@@ -537,7 +535,7 @@ cp .env .env.example
 git add .env.example && git commit -m 'chore: add env example'
 ```
 
-انتظار: hook جلوی commit را می‌گیرد؛ در خروجی `block hard-coded secrets` با `Failed` و بعد نام فایل و شماره‌ی خط می‌آید. (هشدار `Unstaged files detected` عادی است.) حالا فایل را برگردانید و stage را پاک کنید:
+Expected: the hook blocks the commit; in the output you see `block hard-coded secrets` with `Failed`, followed by the file name and line number. (The warning `Unstaged files detected` is normal.) Now restore the file and clear the stage:
 
 ```bash
 cp ~/work/env.example.good .env.example
@@ -551,15 +549,15 @@ git reset
 rm ~/work/env.example.good
 ```
 
-مطمئن شوید `.env.example` دوباره `CHANGE_ME` دارد:
+Make sure `.env.example` has `CHANGE_ME` again:
 
 ```bash
 grep -c CHANGE_ME .env.example
 ```
 
-انتظار: `2`
+Expected: `2`
 
-### پ) commit و push
+### c) Commit and push
 
 ```bash
 git add .env.example pyproject.toml uv.lock
@@ -569,17 +567,17 @@ git add .env.example pyproject.toml uv.lock
 git commit -m "chore: add S3 env example and awscli"
 ```
 
-انتظار: در خروجی hook با نام `block hard-coded secrets` برابر `Passed` است.
+Expected: in the output, the hook named `block hard-coded secrets` shows `Passed`.
 
 ```bash
 git push -u origin feature/s3-storage
 ```
 
-انتظار: قبل از push آزمون‌ها اجرا می‌شوند (بار اول تا ۳۰ ثانیه) و در پایان خطی مثل `Create a new pull request for 'feature/s3-storage'` با نشانی Gitea می‌آید.
+Expected: the tests run before the push (up to 30 seconds the first time), and at the end a line like `Create a new pull request for 'feature/s3-storage'` appears with a Gitea address.
 
-### ت) Pull Request در Gitea
+### d) Pull Request in Gitea
 
-در `http://localhost:3000` از شاخه‌ی `feature/s3-storage` به `main` یک Pull Request بسازید. باید سه فایل تغییر کرده باشد و در `.env.example` فقط مقدارهای `CHANGE_ME` دیده شود. عنوان و توضیح بنویسید (چه چیزی و چرا). با جفت‌کار خود همدیگر را بازبینی کنید، بعد با گزینه‌ی Create merge commit و تیک Delete Branch ادغام کنید. سپس روی لپ‌تاپ:
+At `http://localhost:3000`, create a Pull Request from the `feature/s3-storage` branch to `main`. Three files should be changed, and `.env.example` should show only `CHANGE_ME` values. Write a title and a description (what and why). Review each other's work with a partner, then merge using Create merge commit with Delete Branch ticked. Then on your laptop:
 
 ```bash
 git switch main && git pull
@@ -591,15 +589,15 @@ git branch -d feature/s3-storage
 
 ---
 
-## بررسی پایان کار
+## Definition of Done
 
-دستور زیر داخل `~/work/churn-mlops` اجرا شود. SeaweedFS باید روشن باشد (`docker compose ps` در پوشه‌ی `compose`).
+Run the command below inside `~/work/churn-mlops`. SeaweedFS must be running (`docker compose ps` in the `compose` folder).
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s03
 ```
 
-انتظار (اندازه‌ی `churn.csv` در سیستم شما فرق دارد):
+Expected (the size of `churn.csv` on your system differs):
 
 ```
 [PASS] Docker engine and Compose v2 answer
@@ -615,39 +613,37 @@ git branch -d feature/s3-storage
 s03: 9/9 checks passed   (commit ..., branch main)
 ```
 
-خروجی را به‌همراه خروجی `git rev-parse --short HEAD` و تکلیف برای مدرس بفرستید. تکلیف در [HOMEWORK.md](HOMEWORK.md) است.
+Send the output, together with the output of `git rev-parse --short HEAD` and your homework, to the instructor. The homework is in [HOMEWORK.md](HOMEWORK.md).
 
-## عیب‌یابی
+## Troubleshooting
 
-| راه‌حل | علت | نشانه |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| Docker Desktop را باز کنید (یا `colima start`) و `docker ps` را دوباره بزنید | Docker روشن نیست | `failed to connect to the docker API ... is the daemon running` |
-| `docker ps`؛ کانتینر قبلی را با نام کامل حذف کنید یا پورت ۸۰۸۲ بدهید | پورت ۸۰۸۱ را کانتینر یا برنامه‌ی دیگری گرفته | `Bind for 0.0.0.0:8081 failed: port is already allocated` |
-| `docker rm web` (نام کامل) | کانتینری با همین نام هست | `Conflict. The container name "/web" is already in use` |
-| با `docker images` مقایسه کنید؛ از بسته‌ی دوره `docker load` کنید | نام یا tag اشتباه است یا image بارگذاری نشده | `Unable to find image ... locally` |
-| `http://localhost:8081` را در مرورگر باز کنید | WSL بدون curl | `curl` در Windows نیست |
-| `"$PWD/site:..."` را بنویسید | Docker مسیر مطلق می‌خواهد | مسیر `site` نسبی داده شد و کار نکرد |
-| `cd ~/mlops-lab/compose` | داخل پوشه‌ی `compose` نیستید | `no configuration file provided: not found` |
-| `lsof -i :8333` (در لینوکس `ss -ltnp`) | برنامه‌ی دیگری (مثل MinIO یا SeaweedFS قدیمی) پورت را گرفته | `port is already allocated` برای ۸۳۳۳، ۹۳۳۳ یا ۸۸۸۸ |
-| ۳۰ ثانیه صبر کنید، بعد `docker compose logs seaweedfs` | SeaweedFS هنوز بالا نیامده | وضعیت مدتی `Up` است ولی `healthy` نمی‌شود |
-| `docker compose stop gitea` موقتاً؛ حافظه‌ی Docker را ۸ گیگابایت کنید | SeaweedFS حدود ۱۵۰ مگابایت می‌گیرد | حافظه کم است |
-| `set -a; source .env; set +a` و تعریف دوباره‌ی تابع `s3` | `.env` را source نکرده‌اید یا ترمینال تازه است | `Unable to locate credentials` |
-| با `~/mlops-lab/compose/.env` مقایسه کنید | secret اشتباه است (غلط املایی، فاصله یا خط اضافه) | `SignatureDoesNotMatch` |
-| همان مقایسه | key اشتباه است | `InvalidAccessKeyId` |
-| `docker compose ps`؛ نشانی باید `http` (نه `https`) و پورت ۸۳۳۳ باشد | SeaweedFS بالا نیست یا نشانی غلط است | `Could not connect to the endpoint URL` |
-| `s3 mb s3://dvc` | `mb` را نزده‌اید | `NoSuchBucket` |
-| مشکلی نیست | bucket از قبل هست | `BucketAlreadyOwnedByYou` |
-| نام bucket اضافه را به مدرس نشان دهید تا با هم پاکش کنید؛ دفعه‌ی بعد نام را کپی کنید | نام را اشتباه تایپ کرده‌اید و `cp` موفق شده (SeaweedFS خطا نمی‌دهد) | `s3 ls` یک bucket اضافه نشان می‌دهد |
-| `uv sync` را بزنید و به مدرس خبر بدهید | اینترنت یا بسته‌ی آفلاین نیست | `uv add` خطا می‌دهد |
-| `sha256sum` به‌جای آن | لینوکس | `shasum: command not found` |
-| `git check-ignore -v .env` باید خط `.gitignore` را نشان دهد | نام فایل اشتباه است یا در `.gitignore` نیست | فایل `.env` در `git status` دیده می‌شود |
-| `git restore --staged .env` | `git add .` | فایل `.env` تصادفاً stage شده |
-| مقدارها را به `CHANGE_ME` برگردانید و دوباره `git add` | کلید واقعی در `.env.example` است | commit رد می‌شود (`block hard-coded secrets` برابر `Failed`) |
-| `uv run pytest -q` و خطا را رفع کنید | پیام را بخوانید؛ معمولاً `pytest` | push رد می‌شود (`non-fast-forward` یا شکست آزمون) |
-| نام کاربری `student` است، نه ایمیل | نام کاربری Gitea | `Authentication failed` در push |
-| PR را ادغام کنید، بعد `git switch main && git pull` | PR هنوز ادغام نشده یا `git pull` نزده‌اید | `verify.sh s03` می‌گوید `local main == origin main` شکست خورده |
-| پوشه‌ی `~/work/churn-mlops` سالم است؛ به مدرس بگویید تا مخزن Gitea را دوباره بسازید و گام ۴ را برای پر کردن SeaweedFS تکرار کنید | گزینه‌ی `-v` volumeها را پاک کرد | بعد از `down -v` همه‌چیز رفت |
+| `failed to connect to the docker API ... is the daemon running` | Docker is not running | Open Docker Desktop (or run `colima start`) and run `docker ps` again |
+| `Bind for 0.0.0.0:8081 failed: port is already allocated` | Port 8081 is taken by another container or program | Run `docker ps`; remove the previous container by its full name, or use port 8082 |
+| `Conflict. The container name "/web" is already in use` | A container with this name already exists | `docker rm web` (the full name) |
+| `Unable to find image ... locally` | The name or tag is wrong, or the image was not loaded | Compare with `docker images`; run `docker load` from the course pack |
+| `curl` is not available on Windows | WSL without curl | Open `http://localhost:8081` in your browser |
+| The `site` path was given as a relative path and did not work | Docker needs an absolute path | Write `"$PWD/site:..."` |
+| `no configuration file provided: not found` | You are not inside the `compose` folder | `cd ~/mlops-lab/compose` |
+| `port is already allocated` for 8333, 9333 or 8888 | Another program (such as MinIO or an old SeaweedFS) holds the port | `lsof -i :8333` (on Linux, `ss -ltnp`) |
+| The status stays `Up` for a while but does not become `healthy` | SeaweedFS has not finished starting | Wait 30 seconds, then `docker compose logs seaweedfs` |
+| Memory is low | SeaweedFS takes about 150 MB | Run `docker compose stop gitea` temporarily; set Docker memory to 8 GB |
+| `Unable to locate credentials` | You did not source `.env`, or this is a new terminal | Run `set -a; source .env; set +a` and define the `s3` function again |
+| `SignatureDoesNotMatch` | The secret is wrong (a typo, or an extra space or line) | Compare with `~/mlops-lab/compose/.env` |
+| `InvalidAccessKeyId` | The key is wrong | The same comparison |
+| `Could not connect to the endpoint URL` | SeaweedFS is not up, or the address is wrong | Run `docker compose ps`; the address must be `http` (not `https`) and port 8333 |
+| `NoSuchBucket` | You have not run `mb` | `s3 mb s3://dvc` |
+| `BucketAlreadyOwnedByYou` | The bucket already exists | No problem |
+| `s3 ls` shows an extra bucket | You mistyped the name and `cp` succeeded (SeaweedFS gives no error) | Show the extra bucket name to the instructor and delete it together; next time copy the name |
+| `uv add` gives an error | There is no internet or offline pack | Run `uv sync` and tell the instructor |
+| `shasum: command not found` | Linux | Use `sha256sum` instead |
+| The `.env` file shows up in `git status` | The file name is wrong, or it is not in `.gitignore` | `git check-ignore -v .env` should show the `.gitignore` line |
+| The `.env` file was staged by accident | `git add .` | `git restore --staged .env` |
+| The commit is rejected (`block hard-coded secrets` shows `Failed`) | A real key is in `.env.example` | Put the values back to `CHANGE_ME` and `git add` again |
+| The push is rejected (`non-fast-forward` or a failing test) | Read the message; it is usually `pytest` | Run `uv run pytest -q` and fix the error |
+| `Authentication failed` during push | The Gitea username | The username is `student`, not the email |
+| `verify.sh s03` says the `local main == origin main` check failed | The PR is not merged yet, or you did not run `git pull` | Merge the PR, then run `git switch main && git pull` |
+| Everything is gone after `down -v` | The `-v` option deleted the volumes | Your `~/work/churn-mlops` folder is fine; tell the instructor, recreate the Gitea repo, and repeat Step 4 to fill SeaweedFS again |
 
-برای جلسه‌ی بعد SeaweedFS و bucketها را نگه دارید (`docker compose down -v` نزنید). جلسه‌ی ۴ با DVC روی همین bucket `dvc` کار می‌کند.
-
-</div>
+Keep SeaweedFS and the buckets for the next session (do not run `docker compose down -v`). Session 4 works with DVC on this same `dvc` bucket.

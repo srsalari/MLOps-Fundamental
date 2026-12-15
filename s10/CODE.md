@@ -1,62 +1,60 @@
-<div dir="rtl">
+# Session 10 Code Walkthrough
 
-# توضیح کد جلسه‌ی ۱۰
+In Session 9 we put the service in an image. In this session we deploy the same service on a **VM**, but not by hand: an **Ansible playbook** does all the work. The Python code of the application does not change; this session has "deployment" files.
 
-در جلسه‌ی ۹ سرویس را در یک image گذاشتیم. در این جلسه همان سرویس را روی یک **VM** مستقر می‌کنیم، ولی نه با دست: یک **playbook Ansible** همه‌ی کارها را انجام می‌دهد. کد پایتون برنامه تغییر نمی‌کند؛ این جلسه فایل‌های «استقرار» دارد.
+The files of this session:
 
-فایل‌های این جلسه:
+- The `vm/Dockerfile` file: the image of the practice "VM" (Ubuntu with systemd and SSH).
+- The `deploy/ansible.cfg` file: the Ansible settings for this folder.
+- The `deploy/inventory.ini` file: the list of servers.
+- The `deploy/deploy.yml` file: the deployment playbook. It is the most important file of this session.
+- Four templates in `deploy/templates/`: the config file, the service unit, logrotate and the Nginx site.
+- The `Makefile` file: the new variables and targets for the VM, deployment and rollback.
+- The `preflight.sh` file: a readiness check before class (it is not teaching code and is not explained here).
 
-- فایل `vm/Dockerfile`: image «VM» تمرینی (اوبونتو با systemd و SSH).
-- فایل `deploy/ansible.cfg`: تنظیم‌های Ansible برای این پوشه.
-- فایل `deploy/inventory.ini`: فهرست سرورها.
-- فایل `deploy/deploy.yml`: playbook استقرار. مهم‌ترین فایل این جلسه است.
-- چهار قالب در `deploy/templates/`: فایل تنظیم، unit سرویس، logrotate و سایت Nginx.
-- فایل `Makefile`: متغیرها و هدف‌های تازه برای VM، استقرار و rollback.
-- فایل `preflight.sh`: بررسی آمادگی پیش از کلاس (کد آموزشی نیست و این‌جا توضیح داده نمی‌شود).
+How it connects to other sessions: the application is the same `churn.api:app` from Session 8. This time, instead of the image from Session 9, a **wheel** (a Python package) and a list of libraries are installed on the VM. The model is still not inside the application; it is downloaded from MLflow (Session 7) when the service starts.
 
-ارتباط با جلسه‌ها: برنامه همان `churn.api:app` جلسه‌ی ۸ است. این بار به‌جای image جلسه‌ی ۹، یک **wheel** (بسته‌ی پایتون) و یک فهرست کتابخانه روی VM نصب می‌شود. مدل هنوز داخل برنامه نیست و هنگام روشن شدن از MLflow (جلسه‌ی ۷) گرفته می‌شود.
-
-کامنت‌های داخل فایل‌ها عمداً انگلیسی هستند. شرح فارسی همه‌چیز در همین فایل است.
+The comments inside the files are short; this file explains everything in more detail.
 
 ---
 
-## مفهوم پایه: وضعیت دلخواه (desired state)
+## Basic idea: desired state
 
-یک اسکریپت `bash` می‌گوید «این دستورها را به ترتیب بزن». یک playbook Ansible می‌گوید «سرور باید در این وضعیت باشد». مثلاً task نصب `nginx` نمی‌گوید «نصب کن»؛ می‌گوید `state: present` («باشد»). اگر Nginx هست، Ansible کاری نمی‌کند و `ok` می‌گوید. اگر نیست، نصب می‌کند و `changed` می‌گوید. به همین دلیل اجرای دوباره بی‌خطر است (**idempotency**).
+A `bash` script says "run these commands in order". An Ansible playbook says "the server must be in this state". For example, the task that installs `nginx` does not say "install"; it says `state: present` ("be there"). If Nginx is there, Ansible does nothing and reports `ok`. If it is not there, it installs it and reports `changed`. This is why running it again is safe (**idempotency**).
 
 ```text
-لپ‌تاپ شما                             VM (container)
-  uv run ansible-playbook  --- SSH -->  python3 روی VM، ماژول را اجرا می‌کند
-  deploy.yml                            -> نتیجه: ok / changed / failed
-  inventory.ini (کجا)                   systemd + Nginx + برنامه
-  templates/*.j2 (چه تنظیمی)
+Your laptop                             VM (container)
+  uv run ansible-playbook  --- SSH -->  python3 on the VM runs the module
+  deploy.yml                            -> result: ok / changed / failed
+  inventory.ini (where)                 systemd + Nginx + the application
+  templates/*.j2 (which settings)
 ```
 
 ---
 
-## فایل `vm/Dockerfile`
+## The `vm/Dockerfile` file
 
-**کار فایل:** image «VM» تمرینی را می‌سازد: اوبونتو ۲۴٫۰۴ که systemd و SSH دارد و مثل یک سرور کوچک رفتار می‌کند. Ansible با SSH وارد آن می‌شود و سرویس‌های systemd را مدیریت می‌کند.
+**What the file does:** It builds the image of the practice "VM": Ubuntu 24.04 with systemd and SSH, which behaves like a small server. Ansible logs in to it over SSH and manages the systemd services.
 
-**اجرا:**
+**Run it:**
 
 ```bash
 make vm-image
 ```
 
-یادآوری صادقانه: این یک **container** است، نه VM واقعی. هسته را با میزبان شریک است (برای همین `uptime` عدد Docker host را نشان می‌دهد). ولی برای کار ما عملاً مثل VM است.
+An honest reminder: this is a **container**, not a real VM. It shares the kernel with the host (this is why `uptime` shows the number of the Docker host). But for our work it behaves like a VM.
 
 ```dockerfile
 FROM ubuntu:24.04
 ```
 
-شروع از image رسمی اوبونتو ۲۴٫۰۴ (در نسخه‌ی کامل، نه `slim`).
+We start from the official Ubuntu 24.04 image (the full version, not `slim`).
 
 ```dockerfile
 ENV DEBIAN_FRONTEND=noninteractive
 ```
 
-وقتی `apt` نصب می‌کند سؤال نپرسد (در `docker build` کسی نیست جواب بدهد).
+When `apt` installs things, it does not ask questions (during `docker build` nobody is there to answer).
 
 ```dockerfile
 RUN apt-get update \
@@ -65,20 +63,20 @@ RUN apt-get update \
  && apt-get clean && rm -rf /var/lib/apt/lists/*
 ```
 
-یک `RUN` که چند کار می‌کند (با `&&` به هم وصل‌اند تا فقط یک لایه بسازد) و بسته‌های لازم را نصب می‌کند:
+One `RUN` that does several jobs (they are joined with `&&` so only one layer is created) and installs the needed packages:
 
-| بسته | چرا لازم است |
+| Package | Why it is needed |
 |---|---|
-| `systemd`، `systemd-sysv` | مدیر سرویس؛ بدون آن `systemctl` کار نمی‌کند |
-| `dbus` | systemd برای دستورهای کاربر معمولی (`systemctl status` بدون `sudo`) به آن نیاز دارد. بدون این بسته پیام `Failed to connect to bus` می‌آید |
-| `openssh-server` | تا Ansible بتواند با SSH وارد شود |
-| `sudo` | کاربر `ubuntu` با آن کارهای مدیریتی می‌کند |
-| `python3`، `python3-venv` | Ansible روی سرور به پایتون نیاز دارد؛ و برنامه در یک virtualenv اجرا می‌شود |
-| `python3-packaging` | ماژول `pip` در Ansible به آن نیاز دارد. بدون آن task نصب کتابخانه‌ها با پیام `Failed to import the required Python library (packaging)` شکست می‌خورد |
-| `ca-certificates`، `curl` | اتصال امن HTTPS (برای pip) و ابزار تست (`curl`) داخل VM |
-| `nginx`، `logrotate` | reverse proxy و چرخش لاگ (از قبل در image هستند تا task `apt` به اینترنت نیاز نداشته باشد) |
+| `systemd`, `systemd-sysv` | The service manager; `systemctl` does not work without it |
+| `dbus` | systemd needs it for the commands of a normal user (`systemctl status` without `sudo`). Without this package you get the message `Failed to connect to bus` |
+| `openssh-server` | So that Ansible can log in over SSH |
+| `sudo` | The user `ubuntu` does administration jobs with it |
+| `python3`, `python3-venv` | Ansible needs Python on the server; and the application runs in a virtualenv |
+| `python3-packaging` | The `pip` module of Ansible needs it. Without it, the library-install task fails with the message `Failed to import the required Python library (packaging)` |
+| `ca-certificates`, `curl` | Secure HTTPS connections (for pip) and a test tool (`curl`) inside the VM |
+| `nginx`, `logrotate` | The reverse proxy and the log rotation (they are already in the image, so the `apt` task does not need the internet) |
 
-گزینه‌ی `--no-install-recommends` بسته‌های «پیشنهادی» را نصب نمی‌کند، پس image کوچک‌تر است. دو دستور آخر (`apt-get clean` و حذف `/var/lib/apt/lists`) فایل‌های موقت `apt` را پاک می‌کنند.
+The option `--no-install-recommends` does not install the "recommended" packages, so the image is smaller. The last two commands (`apt-get clean` and removing `/var/lib/apt/lists`) delete the temporary files of `apt`.
 
 ```dockerfile
 RUN echo "ubuntu ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/ubuntu && chmod 440 /etc/sudoers.d/ubuntu \
@@ -87,38 +85,38 @@ RUN echo "ubuntu ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/ubuntu && chmod 440 /e
  && systemctl disable nginx
 ```
 
-چهار کار:
+Four jobs:
 
-- کاربر `ubuntu` از قبل در image اوبونتو هست. به آن `sudo` بدون رمز می‌دهیم، مثل ماشین‌های ابری. Ansible با `become: true` از آن استفاده می‌کند.
-- پوشه‌ی `~/.ssh` با دسترسی `700` (فقط خود کاربر) ساخته می‌شود؛ `make vm-up` کلید عمومی را بعداً داخل آن می‌گذارد.
-- `systemctl enable ssh`: SSH هنگام بالا آمدن VM خودکار روشن شود.
-- `systemctl disable nginx`: Nginx با نصب خودش روشن نشود؛ playbook آن را بعد از گذاشتن تنظیم درست روشن می‌کند. (وگرنه Nginx با سایت پیش‌فرضش بالا می‌آمد.)
+- The user `ubuntu` is already in the Ubuntu image. We give it `sudo` without a password, like cloud machines. Ansible uses it with `become: true`.
+- The `~/.ssh` folder is created with permission `700` (only the user itself); `make vm-up` puts the public key in it later.
+- `systemctl enable ssh`: SSH starts automatically when the VM boots.
+- `systemctl disable nginx`: Nginx does not start by itself when it is installed; the playbook starts it after it puts the right config in place. (Otherwise Nginx would come up with its default site.)
 
 ```dockerfile
 EXPOSE 22 80
 ```
 
-یادداشتی برای خواننده: این image روی پورت‌های ۲۲ (SSH) و ۸۰ (Nginx) گوش می‌دهد. (پورت واقعی را `-p` در `docker run` باز می‌کند.)
+A note for the reader: this image listens on ports 22 (SSH) and 80 (Nginx). (The real port is opened by `-p` in `docker run`.)
 
 ```dockerfile
 STOPSIGNAL SIGRTMIN+3
 ```
 
-سیگنالی که `docker stop` می‌فرستد. systemd فقط با این سیگنال به‌صورت مرتب خاموش می‌شود.
+The signal that `docker stop` sends. systemd shuts down cleanly only with this signal.
 
 ```dockerfile
 CMD ["/sbin/init"]
 ```
 
-فرمان اجرا: به‌جای یک برنامه، خود `init` (یعنی systemd) پردازش اصلی container می‌شود و بقیه‌ی سرویس‌ها را بالا می‌آورد، درست مثل بوت شدن یک ماشین.
+The run command: instead of one program, `init` itself (that is, systemd) becomes the main process of the container and starts the other services, just like the boot of a machine.
 
-نکته: برای اجرا باید container را با `--privileged` بالا آورد (در هدف `vm-up` هست)؛ systemd به دسترسی به cgroup نیاز دارد. در محیط کلاس خوب است ولی روی سرور واقعی با این گزینه احتیاط کنید.
+Note: to run it, the container must be started with `--privileged` (it is in the `vm-up` target); systemd needs access to cgroups. In a classroom this is fine, but on a real server be careful with this option.
 
 ---
 
-## فایل `deploy/ansible.cfg`
+## The `deploy/ansible.cfg` file
 
-**کار فایل:** تنظیم‌های پیش‌فرض Ansible برای همین پوشه. Ansible این فایل را از **پوشه‌ی جاری** می‌خواند، برای همین دستورهایش را از داخل `deploy/` می‌زنیم.
+**What the file does:** The default Ansible settings for this folder. Ansible reads this file from the **current folder**, which is why we run its commands from inside `deploy/`.
 
 ```ini
 [defaults]
@@ -130,58 +128,58 @@ stdout_callback = default
 retry_files_enabled = False
 ```
 
-| تنظیم | معنی |
+| Setting | Meaning |
 |---|---|
-| `inventory` | فهرست سرورها کدام فایل است (نیازی به `-i` در هر دستور نیست) |
-| `remote_user` | با چه کاربری روی سرور SSH بزند |
-| `private_key_file` | کلید خصوصی SSH (با `make vm-up` ساخته شده) |
-| `interpreter_python` | پایتون سرور را مشخص می‌کند. بدون آن Ansible حدس می‌زند و هشدار می‌دهد |
-| `stdout_callback = default` | قالب معمولی خروجی |
-| `retry_files_enabled = False` | بعد از شکست فایل `.retry` نسازد (پوشه را شلوغ نکند) |
+| `inventory` | Which file is the list of servers (so you do not need `-i` in every command) |
+| `remote_user` | Which user to SSH in as on the server |
+| `private_key_file` | The private SSH key (created by `make vm-up`) |
+| `interpreter_python` | Sets the Python of the server. Without it Ansible guesses and prints a warning |
+| `stdout_callback = default` | The normal output format |
+| `retry_files_enabled = False` | Do not create a `.retry` file after a failure (do not clutter the folder) |
 
 ```ini
 [ssh_connection]
 ssh_args = -o StrictHostKeyChecking=accept-new -o ControlMaster=auto -o ControlPersist=60s
 ```
 
-گزینه‌هایی که به `ssh` داده می‌شود:
+Options passed to `ssh`:
 
-- `StrictHostKeyChecking=accept-new`: کلید یک میزبان تازه را بار اول بپذیر (بدون سؤال)، ولی اگر بعداً **عوض شد** رد کن. این یعنی امنیت همیشگی ولی بدون زحمت بار اول.
-- `ControlMaster=auto` و `ControlPersist=60s`: اتصال SSH را ۶۰ ثانیه باز نگه دار و برای taskهای بعدی دوباره استفاده کن. بدون آن برای هر task یک اتصال تازه باز می‌شود و playbook کند است.
+- `StrictHostKeyChecking=accept-new`: accept the key of a new host the first time (without asking), but refuse it if it **changes** later. This is permanent security without the first-time hassle.
+- `ControlMaster=auto` and `ControlPersist=60s`: keep the SSH connection open for 60 seconds and reuse it for the next tasks. Without it, a new connection is opened for every task and the playbook is slow.
 
 ---
 
-## فایل `deploy/inventory.ini`
+## The `deploy/inventory.ini` file
 
-**کار فایل:** می‌گوید Ansible کدام سرورها را مدیریت کند.
+**What the file does:** It tells Ansible which servers to manage.
 
 ```ini
 [api]
 mlops-vm ansible_host=127.0.0.1 ansible_port=2223
 ```
 
-- `[api]`: نام یک **گروه**. در playbook با `hosts: api` به همه‌ی سرورهای این گروه اشاره می‌کنیم.
-- `mlops-vm`: نام سرور در Ansible (فقط یک برچسب).
-- `ansible_host=127.0.0.1`: آدرس واقعی برای SSH. VM ما روی همین لپ‌تاپ است.
-- `ansible_port=2223`: پورتی که Docker برای SSH باز کرده (`-p 127.0.0.1:2223:22`).
+- `[api]`: the name of a **group**. In the playbook we refer to all the servers of this group with `hosts: api`.
+- `mlops-vm`: the name of the server in Ansible (just a label).
+- `ansible_host=127.0.0.1`: the real address for SSH. Our VM is on this same laptop.
+- `ansible_port=2223`: the port that Docker opened for SSH (`-p 127.0.0.1:2223:22`).
 
-برای یک VM واقعی (مثلاً Multipass) فقط همین خط عوض می‌شود: آدرس IP و پورت ۲۲. خود playbook دست نمی‌خورد؛ جدا بودن «کجا» از «چه» همین است.
+For a real VM (for example Multipass), only this line changes: the IP address and port 22. The playbook itself is not touched; keeping "where" separate from "what" is exactly this.
 
 ---
 
-## فایل `deploy/deploy.yml`
+## The `deploy/deploy.yml` file
 
-**کار فایل:** playbook اصلی. یک **play** دارد که روی گروه `api` اجرا می‌شود و VM را به وضعیت دلخواه می‌رساند.
+**What the file does:** The main playbook. It has one **play** that runs on the `api` group and brings the VM to the desired state.
 
-**اجرا:**
+**Run it:**
 
 ```bash
 make deploy
 ```
 
-که همان `cd deploy && uv run ansible-playbook deploy.yml ...` است (پس از `make release`).
+which is the same as `cd deploy && uv run ansible-playbook deploy.yml ...` (after `make release`).
 
-### سربرگ play و متغیرها
+### The play header and the variables
 
 ```yaml
 - name: Deploy the churn API
@@ -189,9 +187,9 @@ make deploy
   become: true
 ```
 
-- `name`: نام play؛ در خروجی دیده می‌شود.
-- `hosts: api`: روی گروه `api` از inventory اجرا شود.
-- `become: true`: taskها با `sudo` اجرا شوند (نصب بسته و ساخت فایل در `/etc` دسترسی root می‌خواهد).
+- `name`: the name of the play; you see it in the output.
+- `hosts: api`: run on the `api` group from the inventory.
+- `become: true`: the tasks run with `sudo` (installing packages and creating files in `/etc` need root).
 
 ```yaml
   vars:
@@ -202,21 +200,21 @@ make deploy
     wheel: "{{ lookup('ansible.builtin.fileglob', '../dist/churn-*.whl', wantlist=True) | first }}"
 ```
 
-| متغیر | معنی |
+| Variable | Meaning |
 |---|---|
-| `app_dir` | پوشه‌ی برنامه روی VM |
-| `api_port` | پورت داخلی uvicorn (فقط روی `127.0.0.1`) |
-| `mlflow_uri` | نشانی MLflow **از دید VM**. مثل جلسه‌ی ۹ نام سرویس و پورت داخلی شبکه‌ی Docker است، نه `localhost:5050`، چون `localhost` داخل VM یعنی خود VM |
-| `model_uri` | کدام مدل سرویس شود: `models:/churn@champion` یا یک نسخه‌ی مشخص مثل `models:/churn/1` |
-| `wheel` | مسیر فایل wheel که `make release` ساخته. `fileglob` فایل‌های مطابق الگو را روی **لپ‌تاپ** پیدا می‌کند و `first` اولی را برمی‌دارد |
+| `app_dir` | The application folder on the VM |
+| `api_port` | The internal port of uvicorn (only on `127.0.0.1`) |
+| `mlflow_uri` | The MLflow address **as the VM sees it**. Like in Session 9, it is the service name and the internal port of the Docker network, not `localhost:5050`, because `localhost` inside the VM means the VM itself |
+| `model_uri` | Which model to serve: `models:/churn@champion` or a specific version such as `models:/churn/1` |
+| `wheel` | The path of the wheel file that `make release` built. `fileglob` finds the files matching the pattern on the **laptop**, and `first` takes the first one |
 
-هر متغیر با `-e` (مثلاً `-e model_uri=models:/churn/1`) از خط فرمان **بازنویسی** می‌شود؛ rollback همین است.
+Any variable can be **overridden** from the command line with `-e` (for example `-e model_uri=models:/churn/1`); this is what a rollback is.
 
-### taskها
+### The tasks
 
-هر task یک `name` دارد و یک **module** صدا می‌زند. جلوی هر module، پارامترهای آن است.
+Every task has a `name` and calls a **module**. The parameters of the module come under it.
 
-**۱. بسته‌ها**
+**1. Packages**
 
 ```yaml
     - name: Packages are installed
@@ -225,9 +223,9 @@ make deploy
         state: present
 ```
 
-module `apt`: مطمئن می‌شود سه بسته نصب‌اند (`present`). در image ما از قبل نصب‌اند، پس `ok` می‌شود و اینترنت لازم نیست. روی یک سرور خام همین task آن‌ها را نصب می‌کرد.
+The `apt` module: makes sure the three packages are installed (`present`). In our image they are already installed, so the task is `ok` and no internet is needed. On a bare server, this same task would install them.
 
-**۲. کاربر سرویس**
+**2. The service user**
 
 ```yaml
     - name: Service user exists (no login shell)
@@ -238,9 +236,9 @@ module `apt`: مطمئن می‌شود سه بسته نصب‌اند (`present`)
         create_home: false
 ```
 
-module `user`: یک کاربر سیستمی به نام `churn` می‌سازد. `nologin` یعنی نمی‌شود با آن وارد شد؛ فقط برای اجرای سرویس است. اصل «کمترین دسترسی»: سرویس با root اجرا نمی‌شود (مثل کاربر `app` در جلسه‌ی ۹). `create_home: false` یعنی پوشه‌ی خانه نمی‌سازد.
+The `user` module: creates a system user named `churn`. `nologin` means nobody can log in with it; it is only for running the service. This is the principle of "least privilege": the service does not run as root (like the `app` user in Session 9). `create_home: false` means it does not create a home folder.
 
-**۳. پوشه‌ها**
+**3. Folders**
 
 ```yaml
     - name: Folders exist
@@ -253,9 +251,9 @@ module `user`: یک کاربر سیستمی به نام `churn` می‌سازد.
       loop: ["{{ app_dir }}", /var/log/churn-api, /etc/churn-api]
 ```
 
-module `file` با `state: directory`: سه پوشه (برنامه، لاگ، تنظیم) می‌سازد و مالک آن‌ها `churn` است. `loop` همین task را برای هر عضو فهرست تکرار می‌کند و مقدار فعلی در `item` است. دسترسی `0755` یعنی مالک می‌نویسد، بقیه فقط می‌خوانند.
+The `file` module with `state: directory`: creates three folders (application, log, settings) owned by `churn`. `loop` repeats this same task for each member of the list, and the current value is in `item`. Permission `0755` means the owner can write and everyone else can only read.
 
-**۴. فایل requirements**
+**4. The requirements file**
 
 ```yaml
     - name: Requirements file is copied
@@ -265,9 +263,9 @@ module `file` با `state: directory`: سه پوشه (برنامه، لاگ، ت
         mode: "0644"
 ```
 
-module `copy`: فایل `deploy/requirements.txt` (که `make release` ساخته) را از لپ‌تاپ به VM می‌برد. این فایل فهرست قفل‌شده‌ی حدود ۹۰ کتابخانه با نسخه‌ی دقیق است (از `uv.lock`). اگر محتوا همان باشد، `ok` می‌شود.
+The `copy` module: takes the file `deploy/requirements.txt` (built by `make release`) from the laptop to the VM. This file is the locked list of about 90 libraries with exact versions (from `uv.lock`). If the content is the same, the task is `ok`.
 
-**۵. نصب کتابخانه‌ها**
+**5. Install the libraries**
 
 ```yaml
     - name: Libraries are installed in the virtual environment
@@ -277,9 +275,9 @@ module `copy`: فایل `deploy/requirements.txt` (که `make release` ساخت�
         virtualenv_command: python3 -m venv
 ```
 
-module `pip`: داخل یک virtualenv در `/opt/churn-api/venv` (اگر نبود می‌سازد) همه‌ی کتابخانه‌ها را نصب می‌کند. این task در بار اول طولانی‌ترین است (حدود دو دقیقه، چون حدود ۹۰ بسته از PyPI دانلود می‌شود). `virtualenv_command: python3 -m venv` یعنی از `venv` خود پایتون استفاده کن، نه ابزار جداگانه‌ای.
+The `pip` module: installs all the libraries inside a virtualenv at `/opt/churn-api/venv` (it creates it if it is not there). This task is the longest the first time (about two minutes, because about 90 packages are downloaded from PyPI). `virtualenv_command: python3 -m venv` means use Python's own `venv`, not a separate tool.
 
-**۶. کپی wheel**
+**6. Copy the wheel**
 
 ```yaml
     - name: App wheel is copied
@@ -290,9 +288,9 @@ module `pip`: داخل یک virtualenv در `/opt/churn-api/venv` (اگر نبو
       register: wheel_copy
 ```
 
-wheel یعنی بسته‌ی کد خودمان. `register: wheel_copy` نتیجه‌ی این task را در متغیری ذخیره می‌کند (مثلاً `wheel_copy.changed`). `wheel | basename` فقط نام فایل را از مسیر جدا می‌کند. چون wheel قابل‌بازتولید است (بایت‌به‌بایت یکسان)، اگر کد عوض نشده باشد این task هم `ok` است.
+The wheel is the package of our own code. `register: wheel_copy` saves the result of this task in a variable (for example `wheel_copy.changed`). `wheel | basename` takes only the file name out of the path. Because the wheel is reproducible (identical byte for byte), if the code has not changed this task is `ok` too.
 
-**۷. نصب wheel (شرطی)**
+**7. Install the wheel (conditional)**
 
 ```yaml
     - name: Our app is installed from the wheel (only when the wheel changed)
@@ -304,11 +302,11 @@ wheel یعنی بسته‌ی کد خودمان. `register: wheel_copy` نتیج�
       notify: Restart churn-api
 ```
 
-- `when: wheel_copy.changed`: فقط اگر wheel تازه است نصب کن؛ وگرنه `skipping`. (برای همین در اجرای دوم `skipped=1` می‌بینید.)
-- `--no-deps`: کتابخانه‌ها را دوباره نصب نکن (قبلاً نصب شده‌اند). `--force-reinstall`: حتی اگر شماره‌ی نسخه همان است (`0.1.0`) دوباره نصب کن، چون کد عوض شده است.
-- `notify`: اگر این task `changed` شد، handler `Restart churn-api` را صدا بزن (توضیح پایین).
+- `when: wheel_copy.changed`: install only if the wheel is new; otherwise `skipping`. (This is why you see `skipped=1` in the second run.)
+- `--no-deps`: do not install the libraries again (they are already installed). `--force-reinstall`: install again even if the version number is the same (`0.1.0`), because the code has changed.
+- `notify`: if this task became `changed`, call the handler `Restart churn-api` (explained below).
 
-**۸. فایل تنظیم**
+**8. The settings file**
 
 ```yaml
     - name: Settings file (model, MLflow address)
@@ -321,9 +319,9 @@ wheel یعنی بسته‌ی کد خودمان. `register: wheel_copy` نتیج�
       notify: Restart churn-api
 ```
 
-module `template`: قالب Jinja2 را روی لپ‌تاپ پر می‌کند و نتیجه را روی VM می‌گذارد. مالک `root` و گروه `churn` و دسترسی `0640` یعنی فقط root می‌نویسد، سرویس می‌خواند، بقیه هیچ. (محتوای تنظیم‌ها ممکن است رمز باشد؛ قاعده‌ی خوب همین است.) با تغییر مدل یا آدرس، فایل عوض می‌شود و سرویس restart می‌شود.
+The `template` module: fills in the Jinja2 template on the laptop and puts the result on the VM. Owner `root`, group `churn` and permission `0640` mean only root can write, the service can read, and nobody else has any access. (The content of the settings may include secrets; this is the good rule.) When the model or the address changes, the file changes and the service is restarted.
 
-**۹. unit سرویس systemd**
+**9. The systemd service unit**
 
 ```yaml
     - name: systemd unit
@@ -334,9 +332,9 @@ module `template`: قالب Jinja2 را روی لپ‌تاپ پر می‌کند 
       notify: Restart churn-api
 ```
 
-فایل unit را در `/etc/systemd/system/` می‌گذارد، همان جایی که systemd سرویس‌های مدیر سیستم را می‌خواند.
+It puts the unit file in `/etc/systemd/system/`, the place where systemd reads the services of the system administrator.
 
-**۱۰. چرخش لاگ**
+**10. Log rotation**
 
 ```yaml
     - name: Log rotation for the API log
@@ -346,9 +344,9 @@ module `template`: قالب Jinja2 را روی لپ‌تاپ پر می‌کند 
         mode: "0644"
 ```
 
-تنظیم `logrotate` را می‌گذارد. این ابزار روزی یک بار خودش (با زمان‌بند سیستم) اجرا می‌شود، پس نیازی به restart نیست.
+It puts the `logrotate` settings in place. This tool runs by itself once a day (through the system scheduler), so no restart is needed.
 
-**۱۱ تا ۱۳. Nginx**
+**11 to 13. Nginx**
 
 ```yaml
     - name: Nginx site (reverse proxy on port 80)
@@ -372,15 +370,15 @@ module `template`: قالب Jinja2 را روی لپ‌تاپ پر می‌کند 
       notify: Reload nginx
 ```
 
-در Debian/Ubuntu تنظیم‌ها در `sites-available` نگه داشته می‌شوند و Nginx فقط آن‌هایی را می‌خواند که در `sites-enabled` یک **لینک نمادین** (symlink) دارند. سه task:
+On Debian/Ubuntu the settings are kept in `sites-available`, and Nginx reads only the ones that have a **symbolic link** (symlink) in `sites-enabled`. Three tasks:
 
-1. سایت ما را در `sites-available` می‌گذارد.
-2. با `state: link` لینک آن را در `sites-enabled` می‌سازد.
-3. سایت پیش‌فرض Nginx را با `state: absent` پاک می‌کند، چون روی همان پورت ۸۰ گوش می‌دهد و با سایت ما تداخل می‌کرد.
+1. It puts our site in `sites-available`.
+2. With `state: link` it creates its link in `sites-enabled`.
+3. It removes the default Nginx site with `state: absent`, because it listens on the same port 80 and would clash with our site.
 
-هر سه `notify: Reload nginx` دارند.
+All three have `notify: Reload nginx`.
 
-**۱۴. روشن کردن سرویس‌ها**
+**14. Enable and start the services**
 
 ```yaml
     - name: Services are enabled and running
@@ -392,15 +390,15 @@ module `template`: قالب Jinja2 را روی لپ‌تاپ پر می‌کند 
       loop: [churn-api, nginx]
 ```
 
-module `systemd_service`:
+The `systemd_service` module:
 
-- `enabled: true`: بعد از reboot خودکار بالا بیاید.
-- `state: started`: همین الان روشن باشد (اگر روشن است کاری نکن).
-- `daemon_reload: true`: systemd فایل‌های unit را دوباره بخواند (لازم است چون unit را تازه گذاشته‌ایم).
+- `enabled: true`: start automatically after a reboot.
+- `state: started`: be running right now (do nothing if it is already running).
+- `daemon_reload: true`: systemd re-reads the unit files (needed because we just put the unit in place).
 
-در اجرای اول این task دو بار `changed` می‌شود (هر سرویس یک بار)؛ در اجرای‌های بعد `ok`.
+In the first run this task is `changed` twice (once per service); in later runs it is `ok`.
 
-### handlerها
+### Handlers
 
 ```yaml
   handlers:
@@ -416,11 +414,11 @@ module `systemd_service`:
         state: reloaded
 ```
 
-**handler** taskی است که فقط وقتی اجرا می‌شود که یک task با `notify` آن را صدا زده باشد (یعنی چیزی را `changed` کرده). ویژگی‌ها:
+A **handler** is a task that runs only when a task with `notify` has called it (that is, something was `changed`). Its properties:
 
-- آخر همه‌ی taskها اجرا می‌شوند، و حتی اگر ده task آن را صدا بزنند فقط **یک بار**.
-- `Restart churn-api` در بار اول و هنگام تغییر مدل/تنظیم/کد اجرا می‌شود و در اجرای بی‌تغییر هرگز.
-- `Reload nginx` فقط تنظیم را دوباره می‌خواند و اتصال‌ها قطع نمی‌شوند (سبک‌تر از restart).
+- They run at the end, after all the tasks, and even if ten tasks call one, it runs only **once**.
+- `Restart churn-api` runs the first time and when the model, the settings or the code change, and never in a run with no changes.
+- `Reload nginx` only re-reads the settings and does not drop connections (lighter than a restart).
 
 ### post_tasks
 
@@ -436,7 +434,7 @@ module `systemd_service`:
       until: ready.status == 200
 ```
 
-بعد از handlerها اجرا می‌شود. module `uri` از **داخل VM** آدرس `/ready` (پورت ۸۰، یعنی از پشت Nginx) را صدا می‌زند. `until: ready.status == 200` یعنی تا جواب ۲۰۰ نگرفتی تکرار کن؛ `retries: 20` و `delay: 3` یعنی حداکثر ۲۰ بار با ۳ ثانیه فاصله (یک دقیقه). اگر هیچ‌وقت ۲۰۰ نشد، **کل استقرار شکست می‌خورد**؛ این همان «تست دود» است. به همین دلیل آدرس اشتباه MLflow (جواب `503`) در همین نقطه گرفته می‌شود و نه وقتی که کاربر شکایت کند. خط قرمز `FAILED - RETRYING` در حالت عادی فقط یعنی برنامه هنوز مدل را بار می‌کند.
+It runs after the handlers. The `uri` module calls the `/ready` address (port 80, that is, behind Nginx) from **inside the VM**. `until: ready.status == 200` means repeat until you get a 200 answer; `retries: 20` and `delay: 3` mean at most 20 times with 3 seconds between them (one minute). If it never becomes 200, **the whole deployment fails**; this is the "smoke test". This is why a wrong MLflow address (answer `503`) is caught at this point, and not when a user complains. The red `FAILED - RETRYING` line normally only means the application is still loading the model.
 
 ```yaml
     - name: Show the served model version
@@ -445,13 +443,13 @@ module `systemd_service`:
       when: not ansible_check_mode   # --check does not call the API
 ```
 
-نسخه‌ی مدلی که سرویس می‌دهد را چاپ می‌کند. شرط `when: not ansible_check_mode` لازم است: در حالت `--check` درخواستی فرستاده نمی‌شود، پس `ready.json` وجود ندارد و بدون این شرط اجرای آزمایشی با خطا می‌ایستاد.
+It prints the model version that the service serves. The condition `when: not ansible_check_mode` is needed: in `--check` mode no request is sent, so `ready.json` does not exist, and without this condition the dry run would stop with an error.
 
 ---
 
-## قالب `deploy/templates/churn-api.env.j2`
+## The template `deploy/templates/churn-api.env.j2`
 
-**کار فایل:** فایل تنظیم محیطی سرویس. قالب‌های `.j2` (Jinja2) متن عادی هستند که جای `{{ ... }}` در آن‌ها با مقدار متغیر پر می‌شود.
+**What the file does:** The environment settings file of the service. The `.j2` (Jinja2) templates are normal text where the `{{ ... }}` places are filled with the value of a variable.
 
 ```jinja
 MLFLOW_TRACKING_URI={{ mlflow_uri }}
@@ -461,17 +459,17 @@ MLFLOW_ENABLE_ARTIFACTS_PROGRESS_BAR=false
 MLFLOW_DISABLE_AGENT_HINT=1
 ```
 
-- `MLFLOW_TRACKING_URI`: نشانی MLflow (از `mlflow_uri`).
-- `MODEL_URI`: کدام مدل را بار کند (از `model_uri`). همین یک خط با rollback عوض می‌شود.
-- سه خط آخر ثابت‌اند: همان تنظیم‌های MLflow که از جلسه‌های ۸ و ۹ می‌شناسید. اولی دانلود artifact از طریق سرور را درست می‌کند، دوم نوار پیشرفت را خاموش می‌کند تا لاگ شلوغ نشود، سومی پیام راهنمای اضافی را حذف می‌کند.
+- `MLFLOW_TRACKING_URI`: the MLflow address (from `mlflow_uri`).
+- `MODEL_URI`: which model to load (from `model_uri`). This one line is what changes in a rollback.
+- The last three lines are fixed: the same MLflow settings you know from Sessions 8 and 9. The first one fixes downloading artifacts through the server, the second turns off the progress bar so the log does not get crowded, and the third removes the extra hint message.
 
-فایل را `systemd` با `EnvironmentFile=` می‌خواند: هر خط `نام=مقدار` یک متغیر محیطی برای برنامه می‌شود.
+`systemd` reads the file with `EnvironmentFile=`: each `NAME=value` line becomes an environment variable for the application.
 
 ---
 
-## قالب `deploy/templates/churn-api.service.j2`
+## The template `deploy/templates/churn-api.service.j2`
 
-**کار فایل:** unit سرویس: به systemd می‌گوید برنامه را چطور اجرا و نگهداری کند.
+**What the file does:** The service unit: it tells systemd how to run and look after the application.
 
 ```ini
 [Unit]
@@ -480,7 +478,7 @@ After=network-online.target
 Wants=network-online.target
 ```
 
-بخش `[Unit]`: توضیح سرویس (در `systemctl status` دیده می‌شود)، و `After`/`Wants` یعنی بعد از آماده شدن شبکه شروع کن (برنامه هنگام روشن شدن به MLflow وصل می‌شود).
+The `[Unit]` section: the description of the service (you see it in `systemctl status`), and `After`/`Wants` mean start after the network is ready (the application connects to MLflow when it starts).
 
 ```ini
 [Service]
@@ -490,42 +488,42 @@ WorkingDirectory={{ app_dir }}
 EnvironmentFile=/etc/churn-api/churn-api.env
 ```
 
-- `User` و `Group`: با کاربر `churn` اجرا شود، نه root.
-- `WorkingDirectory`: پوشه‌ی کاری.
-- `EnvironmentFile`: متغیرهای محیطی را از فایل تنظیم بخوان.
+- `User` and `Group`: run as the user `churn`, not root.
+- `WorkingDirectory`: the working folder.
+- `EnvironmentFile`: read the environment variables from the settings file.
 
 ```ini
 ExecStart={{ app_dir }}/venv/bin/uvicorn churn.api:app --host 127.0.0.1 --port {{ api_port }} --no-access-log
 ```
 
-فرمان اجرا. uvicorn داخل virtualenv و **فقط روی `127.0.0.1`** گوش می‌دهد؛ یعنی از بیرون VM دیده نمی‌شود و تنها راه ورود، Nginx است. (در جلسه‌ی ۹ داخل container `0.0.0.0` بود، چون Docker پورت را جدا مدیریت می‌کرد. اینجا لازم نیست.) `--no-access-log` مثل جلسه‌ی ۸: خود برنامه لاگ JSON می‌نویسد.
+The run command. uvicorn is inside the virtualenv and listens **only on `127.0.0.1`**; that means it is not visible from outside the VM and the only way in is Nginx. (In Session 9 it was `0.0.0.0` inside the container, because Docker managed the port separately. Here that is not needed.) `--no-access-log` is the same as Session 8: the application writes its own JSON log.
 
 ```ini
 StandardOutput=append:/var/log/churn-api/api.log
 StandardError=append:/var/log/churn-api/api.log
 ```
 
-خروجی و خطای برنامه به‌جای `journalctl` به یک فایل اضافه (`append`) شود. برای همین `journalctl -u churn-api` فقط پیام‌های خود systemd (شروع، توقف) را نشان می‌دهد و لاگ برنامه در این فایل است. همین فایل را logrotate می‌چرخاند.
+The output and errors of the application are appended (`append`) to a file instead of going to `journalctl`. This is why `journalctl -u churn-api` shows only the messages of systemd itself (start, stop), and the application log is in this file. logrotate rotates this same file.
 
 ```ini
 Restart=on-failure
 RestartSec=3
 ```
 
-اگر برنامه با خطا تمام شد یا کشته شد، systemd بعد از ۳ ثانیه دوباره روشنش کند. (اگر شما با `systemctl stop` عمداً خاموشش کنید، دوباره روشن نمی‌شود.) این همان خاصیتی است که در crash test دیدید.
+If the application ends with an error or is killed, systemd starts it again after 3 seconds. (If you stop it on purpose with `systemctl stop`, it does not start again.) This is the property you saw in the crash test.
 
 ```ini
 [Install]
 WantedBy=multi-user.target
 ```
 
-با `enable` این سرویس در حالت عادی بوت (`multi-user.target`) خودکار روشن می‌شود.
+With `enable`, this service starts automatically in the normal boot mode (`multi-user.target`).
 
 ---
 
-## قالب `deploy/templates/churn-api.logrotate.j2`
+## The template `deploy/templates/churn-api.logrotate.j2`
 
-**کار فایل:** قاعده‌ی چرخش لاگ؛ بدون آن فایل لاگ بی‌نهایت بزرگ می‌شود و دیسک پر می‌شود.
+**What the file does:** The log rotation rule; without it, the log file grows forever and fills the disk.
 
 ```text
 /var/log/churn-api/*.log {
@@ -539,23 +537,23 @@ WantedBy=multi-user.target
 }
 ```
 
-| گزینه | معنی |
+| Option | Meaning |
 |---|---|
-| `daily` | هر روز یک بار |
-| `rotate 7` | هفت نسخه‌ی قدیمی را نگه دار، قدیمی‌تر را پاک کن |
-| `compress` | نسخه‌های قدیمی را فشرده کن |
-| `delaycompress` | نسخه‌ی اخیر (`.1`) را یک دور دیرتر فشرده کن (برنامه ممکن است هنوز در حال نوشتن باشد) |
-| `missingok` | اگر فایل لاگ نبود خطا نده |
-| `notifempty` | لاگ خالی را نچرخان |
-| `copytruncate` | لاگ را کپی کن و فایل اصلی را خالی کن؛ برنامه همچنان در همان فایل می‌نویسد و restart لازم نیست |
+| `daily` | Once every day |
+| `rotate 7` | Keep seven old versions and delete older ones |
+| `compress` | Compress the old versions |
+| `delaycompress` | Compress the most recent version (`.1`) one round later (the application may still be writing) |
+| `missingok` | Do not give an error if the log file is missing |
+| `notifempty` | Do not rotate an empty log |
+| `copytruncate` | Copy the log and empty the original file; the application keeps writing to the same file and no restart is needed |
 
-نکته‌ی `copytruncate`: چون systemd فایل را با `append` باز نگه داشته، این روش ساده‌ترین راه است. (ممکن است چند خط لحظه‌ی کپی از دست برود؛ برای ما قابل‌قبول است.)
+A note about `copytruncate`: because systemd keeps the file open with `append`, this is the simplest way. (A few lines may be lost at the moment of the copy; that is acceptable for us.)
 
 ---
 
-## قالب `deploy/templates/nginx-churn-api.conf.j2`
+## The template `deploy/templates/nginx-churn-api.conf.j2`
 
-**کار فایل:** تنظیم Nginx به‌عنوان **reverse proxy**: درخواست‌ها را روی پورت ۸۰ می‌گیرد و به uvicorn می‌دهد.
+**What the file does:** The Nginx settings as a **reverse proxy**: it receives requests on port 80 and gives them to uvicorn.
 
 ```nginx
 server {
@@ -563,14 +561,14 @@ server {
     server_name _;
 ```
 
-یک «سایت» (`server`) که روی پورت ۸۰ گوش می‌دهد. `default_server` یعنی هر درخواستی (با هر نام میزبان) به این سایت می‌رسد. `server_name _` نامی است که هیچ‌وقت با نام واقعی یکی نمی‌شود، یعنی «هر نامی».
+A "site" (`server`) that listens on port 80. `default_server` means any request (with any host name) reaches this site. `server_name _` is a name that never matches a real name, which means "any name".
 
 ```nginx
     access_log /var/log/nginx/churn-api.access.log;
     error_log  /var/log/nginx/churn-api.error.log;
 ```
 
-لاگ‌های جداگانه برای این سایت: هر درخواست یک خط در `access_log`، و خطاها (مثلاً برنامه‌ی پشتی در دسترس نیست) در `error_log`. برای عیب‌یابی اول به اینجا نگاه می‌کنیم.
+Separate logs for this site: every request is one line in `access_log`, and errors (for example the application behind is not reachable) go to `error_log`. For troubleshooting we look here first.
 
 ```nginx
     location / {
@@ -581,26 +579,26 @@ server {
     }
 ```
 
-همه‌ی مسیرها (`/`) را به uvicorn می‌فرستد:
+It sends all paths (`/`) to uvicorn:
 
-- `proxy_pass`: مقصد، یعنی `http://127.0.0.1:8000`.
-- `proxy_set_header Host`: نام میزبان اصلی درخواست را به برنامه برساند.
-- `X-Forwarded-For`: نشانی IP واقعی مشتری را در یک هدر بگذارد (وگرنه برنامه همیشه `127.0.0.1` یعنی خود Nginx را می‌بیند).
-- `proxy_read_timeout 30s`: اگر برنامه ۳۰ ثانیه جواب نداد، قطع کن و خطا (۵۰۴) بده.
+- `proxy_pass`: the destination, that is `http://127.0.0.1:8000`.
+- `proxy_set_header Host`: passes the original host name of the request to the application.
+- `X-Forwarded-For`: puts the real IP address of the client in a header (otherwise the application would always see `127.0.0.1`, which is Nginx itself).
+- `proxy_read_timeout 30s`: if the application does not answer in 30 seconds, cut the connection and return an error (504).
 
-وقتی برنامه‌ی پشتی خاموش یا در حال بالا آمدن است، Nginx خودش `502 Bad Gateway` می‌دهد. برای همین بعد از restart چند ثانیه ۵۰۲ می‌بینید.
+When the application behind is stopped or still starting, Nginx itself returns `502 Bad Gateway`. This is why you see a 502 for a few seconds after a restart.
 
 ---
 
-## فایل `Makefile`
+## The `Makefile` file
 
-**کار فایل:** همان Makefile جلسه‌ی ۹ است (هدف‌های `data` تا `push`) به‌علاوه‌ی متغیرها و شش هدف تازه. فقط بخش جدید توضیح داده می‌شود.
+**What the file does:** It is the same Makefile as in Session 9 (the targets from `data` to `push`) plus new variables and six new targets. Only the new part is explained.
 
 ```makefile
 .PHONY: ... vm-image vm-up vm-ssh release deploy rollback
 ```
 
-شش نام تازه به فهرست هدف‌هایی که نام فایل نیستند اضافه شده است.
+Six new names were added to the list of targets that are not file names.
 
 ```makefile
 VM_NAME ?= mlops-vm
@@ -612,24 +610,24 @@ VM_KEY ?= $(HOME)/.ssh/mlops_vm
 KNOWN_HOSTS ?= $(HOME)/.ssh/known_hosts
 ```
 
-علامت `?=` یعنی فقط اگر از بیرون مقدار داده نشده باشد (مثلاً `make vm-up VM_SSH_PORT=2224`).
+The `?=` sign means "only if no value was given from outside" (for example `make vm-up VM_SSH_PORT=2224`).
 
-| متغیر | معنی |
+| Variable | Meaning |
 |---|---|
-| `VM_NAME` | نام container و نام میزبان VM |
-| `VM_IMAGE` | نام و tag image VM |
-| `VM_DIR` | پوشه‌ای که `vm/Dockerfile` در آن است (برای ساخت image) |
-| `VM_SSH_PORT` | پورت لپ‌تاپ که به SSH داخل VM می‌رسد |
-| `VM_HTTP_PORT` | پورت لپ‌تاپ که به Nginx داخل VM می‌رسد |
-| `VM_KEY` | مسیر کلید خصوصی SSH (کلید عمومی همان با پسوند `.pub`) |
-| `KNOWN_HOSTS` | فایل میزبان‌های شناخته‌شده‌ی SSH |
+| `VM_NAME` | The container name and the host name of the VM |
+| `VM_IMAGE` | The name and tag of the VM image |
+| `VM_DIR` | The folder where `vm/Dockerfile` is (used to build the image) |
+| `VM_SSH_PORT` | The laptop port that reaches SSH inside the VM |
+| `VM_HTTP_PORT` | The laptop port that reaches Nginx inside the VM |
+| `VM_KEY` | The path of the private SSH key (the public key is the same name with `.pub`) |
+| `KNOWN_HOSTS` | The SSH known-hosts file |
 
 ```makefile
 vm-image:
 	docker build -t $(VM_IMAGE) $(VM_DIR)
 ```
 
-هدف `vm-image`: image را از `vm/Dockerfile` می‌سازد. آرگومان آخر پوشه‌ی build context است.
+The `vm-image` target: builds the image from `vm/Dockerfile`. The last argument is the build context folder.
 
 ```makefile
 vm-up:
@@ -641,20 +639,20 @@ vm-up:
 	ssh-keygen -R "[127.0.0.1]:$(VM_SSH_PORT)" -f $(KNOWN_HOSTS) >/dev/null 2>&1 || true
 ```
 
-هدف `vm-up` پنج دستور دارد:
+The `vm-up` target has five commands:
 
-1. `docker run`: container VM را در پس‌زمینه (`-d`) با نام و hostname برابر `mlops-vm` اجرا می‌کند. `--privileged` برای systemd لازم است. `--network mlops-lab` آن را کنار MLflow می‌گذارد تا `http://mlflow:5000` از داخل VM کار کند. دو `-p` پورت SSH و HTTP را فقط روی `127.0.0.1` لپ‌تاپ باز می‌کنند.
-2. `test -f ... || ssh-keygen ...`: اگر کلید SSH هنوز نیست، یک جفت‌کلید `ed25519` بدون رمز (`-N ""`) می‌سازد. اگر هست، کاری نمی‌کند (کلید را عوض نمی‌کند).
-3. `docker cp`: کلید عمومی را به عنوان `authorized_keys` کاربر `ubuntu` داخل VM می‌گذارد.
-4. `docker exec ... chown`: مالک فایل را `ubuntu` می‌کند (وگرنه SSH آن را رد می‌کند).
-5. خط `ssh-keygen -R`: کلید میزبان قدیمی را از `known_hosts` پاک می‌کند. بخش `|| true` یعنی اگر چیزی برای پاک کردن نبود (یا فایل `known_hosts` هنوز وجود نداشت) make خطا نگیرد و ادامه دهد. دلیل: هر VM تازه، کلید میزبان تازه دارد و SSH با کلید قدیمی هشدار `REMOTE HOST IDENTIFICATION HAS CHANGED` می‌دهد.
+1. `docker run`: runs the VM container in the background (`-d`) with the name and hostname `mlops-vm`. `--privileged` is needed for systemd. `--network mlops-lab` puts it next to MLflow so that `http://mlflow:5000` works from inside the VM. The two `-p` options open the SSH and HTTP ports only on `127.0.0.1` of the laptop.
+2. `test -f ... || ssh-keygen ...`: if the SSH key does not exist yet, it creates an `ed25519` key pair without a passphrase (`-N ""`). If it exists, it does nothing (it does not change the key).
+3. `docker cp`: puts the public key into the VM as the `authorized_keys` of the user `ubuntu`.
+4. `docker exec ... chown`: makes `ubuntu` the owner of the file (otherwise SSH rejects it).
+5. The `ssh-keygen -R` line: removes the old host key from `known_hosts`. The `|| true` part means if there was nothing to remove (or the `known_hosts` file did not exist yet), make does not fail and continues. The reason: every new VM has a new host key, and SSH with the old key gives the warning `REMOTE HOST IDENTIFICATION HAS CHANGED`.
 
 ```makefile
 vm-ssh:
 	ssh -i $(VM_KEY) -p $(VM_SSH_PORT) -o UserKnownHostsFile=$(KNOWN_HOSTS) -o StrictHostKeyChecking=accept-new ubuntu@127.0.0.1
 ```
 
-هدف `vm-ssh`: با کلید ما به عنوان `ubuntu` وارد VM می‌شود (`-i` کلید، `-p` پورت).
+The `vm-ssh` target: logs in to the VM as `ubuntu` with our key (`-i` the key, `-p` the port).
 
 ```makefile
 release:
@@ -663,17 +661,17 @@ release:
 	uv export -q --no-dev --no-emit-project --no-hashes --format requirements-txt -o deploy/requirements.txt
 ```
 
-هدف `release`: دو چیز را آماده‌ی ارسال می‌کند.
+The `release` target: prepares two things to be sent.
 
-- `rm -rf dist` و `uv build --wheel`: پوشه‌ی قدیمی را پاک و wheel برنامه را در `dist/` می‌سازد (`churn-0.1.0-py3-none-any.whl`).
-- `uv export ...`: کتابخانه‌های قفل‌شده را از `uv.lock` به شکل `requirements.txt` در می‌آورد. `--no-dev` ابزارهای توسعه را حذف می‌کند، `--no-emit-project` خود پروژه را (چون wheel جداست)، `--no-hashes` را برای سادگی گذاشته‌ایم، `-q` ساکت است.
+- `rm -rf dist` and `uv build --wheel`: deletes the old folder and builds the application wheel in `dist/` (`churn-0.1.0-py3-none-any.whl`).
+- `uv export ...`: turns the locked libraries from `uv.lock` into a `requirements.txt`. `--no-dev` removes the development tools, `--no-emit-project` removes the project itself (because the wheel is separate), `--no-hashes` is there for simplicity, and `-q` is quiet.
 
 ```makefile
 deploy: release
 	cd deploy && uv run ansible-playbook deploy.yml -e ansible_port=$(VM_SSH_PORT) --private-key $(VM_KEY)
 ```
 
-هدف `deploy`: عبارت `deploy: release` یعنی اول `release` اجرا شود. بعد در پوشه‌ی `deploy` playbook را می‌زند. `-e ansible_port=...` و `--private-key` مقدار متغیرهای Makefile را به Ansible می‌دهند، پس اگر پورت را عوض کردید (`VM_SSH_PORT=2224`) استقرار هم دنبال آن می‌آید.
+The `deploy` target: `deploy: release` means `release` runs first. Then it runs the playbook inside the `deploy` folder. `-e ansible_port=...` and `--private-key` pass the values of the Makefile variables to Ansible, so if you change the port (`VM_SSH_PORT=2224`) the deployment follows it.
 
 ```makefile
 rollback:
@@ -681,18 +679,16 @@ rollback:
 	  -e model_uri=models:/churn/$(VERSION)
 ```
 
-هدف `rollback`: همان استقرار، ولی با `-e model_uri=models:/churn/$(VERSION)` که مدل را روی یک نسخه‌ی مشخص می‌گذارد. استفاده: `make rollback VERSION=1`. فقط فایل تنظیم عوض می‌شود و سرویس restart می‌شود، پس سریع است. این هدف `release` را اجرا نمی‌کند (کد عوض نمی‌شود)، اما برای کار کردن به پوشه‌ی `dist/` از قبل نیاز دارد. برگشت به جلو: `make deploy` (به `@champion` برمی‌گردد).
+The `rollback` target: the same deployment, but with `-e model_uri=models:/churn/$(VERSION)`, which sets the model to a specific version. Usage: `make rollback VERSION=1`. Only the settings file changes and the service is restarted, so it is fast. This target does not run `release` (the code does not change), but it needs the `dist/` folder to exist already. To go forward again: `make deploy` (it goes back to `@champion`).
 
-جلوی خط‌های دستور باید TAB باشد، نه فاصله.
+The command lines must start with a TAB, not spaces.
 
 ---
 
-## پرسش‌هایی برای فکر کردن
+## Questions to think about
 
-1. اگر یک نفر دستی داخل VM فایل `/etc/churn-api/churn-api.env` را ویرایش کند و بعد `make deploy` بزنیم، چه می‌شود؟ این برای «منبع حقیقت» (source of truth) چه معنایی دارد؟
-2. چرا `Reload nginx` یک handler است و در خود task قرار نگرفته؟ اگر ده task تنظیم Nginx عوض کنند، چند بار reload می‌شود؟
-3. uvicorn فقط روی `127.0.0.1` گوش می‌دهد. اگر آن را به `0.0.0.0` عوض کنیم و پورت ۸۰۰۰ را هم در `docker run` باز کنیم، چه خطری پیش می‌آید و Nginx چه چیزی را از دست می‌دهد؟
-4. فرض کنید `mlflow_uri` را `http://localhost:5050` گذاشتید. استقرار کجا و چطور شکست می‌خورد؟ چرا این بهتر از آن است که شکست نخورد و سرویس خراب بالا بیاید؟
-5. تفاوت `Restart=on-failure` با `Restart=always` چیست؟ چه موقع `always` ناخوشایند است؟
-
-</div>
+1. If someone edits the file `/etc/churn-api/churn-api.env` by hand inside the VM and then we run `make deploy`, what happens? What does this mean for the "source of truth"?
+2. Why is `Reload nginx` a handler and not part of the task itself? If ten tasks change the Nginx settings, how many times is it reloaded?
+3. uvicorn listens only on `127.0.0.1`. If we change it to `0.0.0.0` and also open port 8000 in `docker run`, what danger appears and what does Nginx lose?
+4. Suppose you set `mlflow_uri` to `http://localhost:5050`. Where and how does the deployment fail? Why is this better than not failing and bringing up a broken service?
+5. What is the difference between `Restart=on-failure` and `Restart=always`? When is `always` unpleasant?

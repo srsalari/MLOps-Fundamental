@@ -1,26 +1,24 @@
-<div dir="rtl">
+# Session 11 Lab — Deploying to Kubernetes with kind
 
-# آزمایشگاه جلسه‌ی ۱۱ — استقرار روی Kubernetes با kind
+In Session 10 you put the service on a VM and systemd kept it alive. In this session you run the same churn service on **Kubernetes**. Kubernetes does the watching for you: it keeps two copies of the app running all the time, creates a new one if one dies, replaces the old version step by step, and sends traffic only to the copies that are really ready. You will run a real Kubernetes **cluster**, but a small one, on your own laptop, using a tool called **kind** ("Kubernetes in Docker": the node of this cluster is a container).
 
-در جلسه‌ی ۱۰ سرویس را روی یک VM گذاشتید و systemd آن را زنده نگه می‌داشت. در این جلسه همان سرویس churn را روی **Kubernetes** اجرا می‌کنید. Kubernetes به‌جای شما نگهبانی می‌کند: دو کپی از برنامه را همیشه روشن نگه می‌دارد، اگر یکی مُرد جایش یکی تازه می‌سازد، نسخه‌ی تازه را قدم‌به‌قدم جایگزین می‌کند، و ترافیک را فقط به کپی‌هایی می‌دهد که واقعاً آماده‌اند. آنچه اجرا می‌کنید یک **cluster** واقعی Kubernetes است، ولی کوچک و روی لپ‌تاپ خودتان، با ابزاری به نام **kind** («Kubernetes in Docker»: node این cluster یک container است).
+Most of this session is reading and writing YAML files ("manifests") and watching how the cluster reacts. You will also make a few deliberate mistakes (an image that does not exist, a model that is switched off) to see how Kubernetes protects users.
 
-کار این جلسه بیشتر خواندن و نوشتن فایل‌های YAML («manifest») و دیدن واکنش cluster است. چند اشتباه عمدی هم می‌کنید (image که وجود ندارد، مدل که خاموش است) تا ببینید Kubernetes از کاربران چطور محافظت می‌کند.
+Estimated time: 75 minutes.
 
-زمان تقریبی: ۷۵ دقیقه.
+## Before you start
 
-## پیش از شروع
-
-1. پروژه‌ی جلسه‌ی ۱۰ سالم باشد: `main` شامل tag `v0.8.0` است.
-2. <bdi dir="rtl">image جلسه‌ی ۹ (`churn-api:0.7.0`) روی لپ‌تاپ شما هست و در registry محلی (`localhost:5001`، container با نام `kind-registry`) هم گذاشته شده است. اگر مطمئن نیستید، در گام ۱ همین را بررسی و در صورت نیاز درست می‌کنیم (`make image` و `make push`).</bdi>
-3. سرویس‌های جلسه‌های قبل پاک نشده‌اند (`docker compose down -v` نزده باشید).
-4. **حافظه‌ی Docker حداقل ۸ گیگابایت** باشد. node ما با دو pod حدود ۱٫۱ گیگابایت می‌گیرد، ولی خود Docker و بقیه‌ی سرویس‌ها هم جا می‌خواهند. در Docker Desktop: Settings، بخش Resources.
-5. <bdi dir="rtl">kind و kubectl روی لپ‌تاپ نصب باشند (در بسته‌ی آفلاین دوره هستند). بررسی آمادگی را اجرا کنید:</bdi>
+1. Your Session 10 project is in good shape: `main` has the tag `v0.8.0`.
+2. The Session 9 image (`churn-api:0.7.0`) is on your laptop and is also pushed to the local registry (`localhost:5001`, a container named `kind-registry`). If you are not sure, you will check this in Step 1 and fix it if needed (`make image` and `make push`).
+3. The services from earlier sessions are still there (you did not run `docker compose down -v`).
+4. **Docker has at least 8 GB of memory.** Our node with two pods takes about 1.1 GB, but Docker itself and the other services need room too. In Docker Desktop: Settings, then Resources.
+5. kind and kubectl are installed on your laptop (they are in the course offline bundle). Run the readiness check:
 
 ```bash
 ~/mlops-lab/s11/preflight.sh
 ```
 
-اگر خطایی داد، پیام آن راه‌حل را می‌گوید. بعد مخزن دوره را به‌روز کنید و مسیر این پوشه را نگه دارید:
+If it reports an error, its message tells you the fix. Then update the course repo and keep the path of this folder in a variable:
 
 ```bash
 git -C ~/mlops-lab pull
@@ -30,84 +28,84 @@ git -C ~/mlops-lab pull
 K=~/mlops-lab/s11
 ```
 
-در این جلسه **دو ترمینال** لازم دارید: ترمینال ۱ برای کار اصلی، و ترمینال ۲ فقط برای `port-forward` (از گام ۳). اگر ترمینال را بستید، خط `K=...` را دوباره بزنید. دانشجوهای Windows همه‌ی دستورها را داخل WSL Ubuntu اجرا کنند، نه PowerShell. دانشجوهای macOS: Docker Desktop (یا Colima) باید در حال اجرا باشد.
+In this session you need **two terminals**: Terminal 1 for the main work, and Terminal 2 only for `port-forward` (from Step 3). If you close a terminal, run the `K=...` line again. Windows users run every command inside WSL Ubuntu, not PowerShell. macOS users: Docker Desktop (or Colima) must be running.
 
-### هشدار مهم درباره‌ی چند cluster
+### Important warning about multiple clusters
 
-ابزار `kubectl` هر دستور را به «context فعلی» می‌فرستد. وقتی kind یک cluster می‌سازد، **context فعلی را عوض می‌کند** و روی `kind-mlops` می‌گذارد. اگر در `~/.kube/config` شما cluster دیگری هم هست (مثلاً cluster کاری یا ابری)، یک دستور اشتباه می‌تواند به آن برسد. دو دفاع داریم:
+The `kubectl` tool sends every command to the "current context". When kind creates a cluster, it **changes the current context** and sets it to `kind-mlops`. If your `~/.kube/config` also contains another cluster (for example a work or cloud cluster), a wrong command could reach it. We have two defenses:
 
-- <bdi dir="rtl">Makefile این جلسه همیشه `--context kind-mlops` را به kubectl می‌دهد.</bdi>
-- در دستورهای دستی هم از `alias k` استفاده می‌کنیم که همین گزینه را در خود دارد (در گام ۱ می‌سازید).
+- The Makefile of this session always passes `--context kind-mlops` to kubectl.
+- For manual commands we use an `alias k` that has the same option built in (you create it in Step 1).
 
-پس در این جلسه به‌جای `kubectl` همیشه `k` می‌نویسید. و قبل از هر کار مهم، context را ببینید:
+So in this session you always type `k` instead of `kubectl`. And before any important action, check the context:
 
 ```bash
 kubectl config current-context
 ```
 
-## مفهوم‌ها در یک نگاه
+## Concepts at a glance
 
-| واژه | معنی |
+| Term | Meaning |
 | --- | --- |
-| Kubernetes (K8s) | سیستمی که container‌ها را روی چند ماشین اجرا و مدیریت می‌کند: می‌سازد، زنده نگه می‌دارد، جایگزین می‌کند |
-| kind | ابزاری که یک cluster کامل Kubernetes را با container‌های Docker روی لپ‌تاپ می‌سازد؛ مخصوص تمرین و تست |
-| cluster و node | cluster مجموعه‌ی ماشین‌هاست؛ هر ماشین یک node. cluster ما یک node دارد: `mlops-control-plane` |
-| context | اینکه kubectl الان به کدام cluster وصل است (`kind-mlops`) |
-| namespace | «اتاق» جدا داخل cluster. همه‌ی چیزهای ما در namespace به نام `churn` هستند |
-| Pod | کوچک‌ترین واحد اجرا: یک (یا چند) container که با هم اجرا می‌شوند. pod را می‌شود هر لحظه کشت و جایگزین کرد |
-| ReplicaSet | نگهبانی که می‌گوید «همیشه N کپی از این pod زنده باشد». اگر pod مُرد، جدید می‌سازد |
-| Deployment | مدیر بالاتر: ReplicaSet می‌سازد و به‌روزرسانی مرحله‌ای (rolling update) و برگشت (rollback) را انجام می‌دهد. ما فقط Deployment می‌نویسیم |
-| Service | یک نام و آدرس ثابت جلوی pod‌ها. فقط به pod‌های آماده ترافیک می‌دهد |
-| label و selector | برچسب‌های `app: churn-api` روی pod‌ها؛ Service و Deployment با selector همان pod‌ها را پیدا می‌کنند |
-| ConfigMap | تنظیم‌های غیرمحرمانه (مثل آدرس MLflow) که از image جدا نگه می‌داریم |
-| Secret | مثل ConfigMap ولی برای چیزهای محرمانه (رمز، کلید). در این آزمایشگاه استفاده نمی‌شود، توضیحش پایین‌تر است |
-| readinessProbe | آزمونی که می‌پرسد «آماده‌ای ترافیک بگیری؟». ناموفق: pod از Service بیرون می‌ماند، ولی restart نمی‌شود |
-| livenessProbe | آزمونی که می‌پرسد «زنده‌ای؟». چند بار پشت‌سرهم ناموفق: container restart می‌شود |
-| requests و limits | requests: حداقلی که برای pod رزرو می‌شود. limits: سقفی که از آن نباید رد شود. رد شدن از سقف حافظه یعنی `OOMKilled` |
-| rolling update | جایگزین کردن pod‌های قدیمی با جدید، یکی‌یکی، بدون خاموشی |
-| rollout undo | برگشت Deployment به نسخه‌ی قبلی |
-| port-forward | تونل موقت از لپ‌تاپ به یک Service داخل cluster (برای تست) |
-| events | گزارش‌های کوتاه cluster («pod ساخته شد»، «image دانلود شد»، «probe شکست خورد»). اولین جای نگاه کردن در عیب‌یابی |
+| Kubernetes (K8s) | A system that runs and manages containers on several machines: it creates them, keeps them alive, and replaces them |
+| kind | A tool that builds a complete Kubernetes cluster out of Docker containers on your laptop; made for practice and testing |
+| cluster and node | A cluster is a group of machines; each machine is a node. Our cluster has one node: `mlops-control-plane` |
+| context | Which cluster kubectl is connected to right now (`kind-mlops`) |
+| namespace | A separate "room" inside the cluster. All our things live in the namespace called `churn` |
+| Pod | The smallest unit that runs: one (or more) containers that run together. You can kill and replace a pod at any moment |
+| ReplicaSet | A guard that says "always keep N copies of this pod alive". If a pod dies, it creates a new one |
+| Deployment | The manager one level up: it creates a ReplicaSet and handles rolling updates and rollbacks. We only write Deployments |
+| Service | A fixed name and address in front of the pods. It sends traffic only to pods that are ready |
+| label and selector | The labels `app: churn-api` on the pods; a Service and a Deployment find their pods with a selector |
+| ConfigMap | Non-secret settings (such as the MLflow address) that we keep separate from the image |
+| Secret | Like a ConfigMap but for secret things (passwords, keys). It is not used in this lab; it is explained below |
+| readinessProbe | A check that asks "are you ready to take traffic?". If it fails, the pod stays out of the Service, but it is not restarted |
+| livenessProbe | A check that asks "are you alive?". If it fails several times in a row, the container is restarted |
+| requests and limits | requests: the minimum reserved for the pod. limits: the ceiling it must not pass. Going over the memory ceiling means `OOMKilled` |
+| rolling update | Replacing old pods with new ones, one by one, with no downtime |
+| rollout undo | Returning a Deployment to its previous version |
+| port-forward | A temporary tunnel from your laptop to a Service inside the cluster (for testing) |
+| events | Short reports from the cluster ("pod created", "image pulled", "probe failed"). The first place to look when troubleshooting |
 
-### <bdi dir="rtl">Secret در یک نگاه (فقط مفهوم)</bdi>
+### Secret at a glance (concept only)
 
-*<bdi dir="rtl">*Secret** شبیه ConfigMap است، ولی برای اطلاعات محرمانه مثل رمز پایگاه داده. Pod آن را مثل ConfigMap به‌صورت متغیر محیطی دریافت می‌کند. دو نکته‌ی مهم:</bdi>
+A **Secret** is like a ConfigMap, but for confidential information such as a database password. A pod receives it as an environment variable, just like a ConfigMap. Two important points:
 
-- مقدار در Secret فقط به شکل base64 ذخیره می‌شود. base64 **رمزنگاری نیست** و هر کس بتواند Secret را بخواند، مقدار را می‌خواند. محافظت واقعی با کنترل دسترسی (RBAC) و ابزارهای مدیریت راز است.
-- فایل YAML حاوی راز را هرگز وارد Git نکنید.
+- The value in a Secret is stored only as base64. base64 is **not encryption**, and anyone who can read the Secret can read the value. Real protection comes from access control (RBAC) and secret-management tools.
+- Never commit a YAML file that contains a secret to Git.
 
-شکل ساخت یک Secret (فقط برای دیدن نوشتار دستور؛ **در این آزمایشگاه اجرا نمی‌شود**، و `db-pass` و `CHANGE_ME` نمونه‌اند):
+This is how you create a Secret (only to show the syntax of the command; it is **not run in this lab**, and `db-pass` and `CHANGE_ME` are examples):
 
 ```text
 k -n churn create secret generic db-pass --from-literal=password=CHANGE_ME
 ```
 
-**چرا API ما Secret لازم ندارد؟** چون pod اصلاً به SeaweedFS (S3) وصل نمی‌شود و کلید S3 نمی‌خواهد. سرور MLflow فایل‌های مدل را خودش از S3 می‌گیرد و برای pod می‌فرستد (به این حالت می‌گویند artifacts پروکسی‌شده). تنها چیزی که pod می‌داند آدرس MLflow است (`http://mlflow:5000`) و آدرس که محرمانه نیست؛ پس ConfigMap کافی است. اگر روزی برنامه‌ای مستقیم به S3 یا پایگاه داده وصل شد، کلیدهایش در Secret می‌رفت.
+**Why does our API not need a Secret?** Because the pod never connects to SeaweedFS (S3) and does not need an S3 key. The MLflow server fetches the model files from S3 itself and sends them to the pod (this is called proxied artifacts). The only thing the pod knows is the MLflow address (`http://mlflow:5000`), and an address is not secret, so a ConfigMap is enough. If one day an app connects directly to S3 or to a database, its keys would go into a Secret.
 
-## نتیجه‌ی نهایی
+## End result
 
-- یک cluster به نام `mlops` (context به نام `kind-mlops`) با یک node، و registry محلی `localhost:5001`
-- <bdi dir="rtl">namespace به نام `churn` با Deployment به نام `churn-api` و **دو pod آماده** (`2/2`)</bdi>
-- <bdi dir="rtl">Service ثابت `churn-api` و دسترسی از لپ‌تاپ با port-forward روی `http://localhost:8002`</bdi>
-- دیدن و فهمیدن: rolling update، rollout undo، خود-ترمیمی، readiness در عمل، و فرق ConfigMap با rollout
-- پوشه‌ی `k8s/` و Makefile تازه در پروژه، با tag نسخه‌ی `v0.9.0`
+- A cluster named `mlops` (context named `kind-mlops`) with one node, and the local registry `localhost:5001`
+- The namespace `churn` with a Deployment named `churn-api` and **two ready pods** (`2/2`)
+- A stable Service `churn-api` and access from your laptop with port-forward on `http://localhost:8002`
+- You have seen and understood: rolling update, rollout undo, self-healing, readiness in action, and the difference between a ConfigMap change and a rollout
+- A new `k8s/` folder and a new Makefile in your project, with the version tag `v0.9.0`
 
-## فایل‌های این پوشه
+## Files in this folder
 
-| فایل | مقصد در پروژه | کار |
+| File | Destination in project | Purpose |
 | --- | --- | --- |
-| `k8s/namespace.yaml` | پوشه‌ی `k8s/` در پروژه | ساخت namespace به نام `churn` |
-| `k8s/configmap.yaml` | پوشه‌ی `k8s/` در پروژه | تنظیم‌های API: آدرس MLflow، مدل، آستانه |
-| `k8s/deployment.yaml` | پوشه‌ی `k8s/` در پروژه | دو pod از image، با probe‌ها و requests و limits |
-| `k8s/service.yaml` | پوشه‌ی `k8s/` در پروژه | آدرس ثابت جلوی pod‌ها |
-| `Makefile` | ریشه‌ی پروژه (جای Makefile جلسه‌ی ۱۰) | هدف‌های تازه‌ی `k8s-up`، `k8s-deploy`، `k8s-status`، `k8s-forward` |
-| `preflight.sh` | اجرا از همین پوشه | بررسی آمادگی پیش از کلاس |
+| `k8s/namespace.yaml` | the `k8s/` folder in the project | Creates the namespace called `churn` |
+| `k8s/configmap.yaml` | the `k8s/` folder in the project | API settings: MLflow address, model, threshold |
+| `k8s/deployment.yaml` | the `k8s/` folder in the project | Two pods from the image, with probes and requests and limits |
+| `k8s/service.yaml` | the `k8s/` folder in the project | A fixed address in front of the pods |
+| `Makefile` | project root (replaces the Session 10 Makefile) | The new targets `k8s-up`, `k8s-deploy`, `k8s-status`, `k8s-forward` |
+| `preflight.sh` | run from this folder | Readiness check before class |
 
-دو فایل از مخزن دوره را فقط اجرا می‌کنید و کپی نمی‌کنید: `~/mlops-lab/scripts/kind-up.sh` (ساخت registry و cluster) و `~/mlops-lab/k8s/kind-config.yaml` (تنظیم cluster). توضیح خط‌به‌خط همه‌ی فایل‌ها به فارسی: [CODE.md](CODE.md) (در VS Code با Ctrl+Shift+V یا در GitHub باز کنید).
+You only run two files from the course repo and do not copy them: `~/mlops-lab/scripts/kind-up.sh` (creates the registry and the cluster) and `~/mlops-lab/k8s/kind-config.yaml` (the cluster configuration). Line-by-line explanation of all the files: [CODE.md](CODE.md) (open it in VS Code with Ctrl+Shift+V, or on GitHub).
 
 ---
 
-## گام ۱ — cluster و registry (۱۰ دقیقه)
+## Step 1 — Cluster and registry (10 min)
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull
@@ -117,13 +115,13 @@ cd ~/work/churn-mlops && git switch main && git pull
 git describe --tags
 ```
 
-انتظار: `v0.8.0` (اگر تکلیف جلسه‌ی ۱۰ را merge کرده‌اید چیزی مثل `v0.8.0-2-g1a2b3c4` می‌بینید؛ مشکلی نیست)
+Expected: `v0.8.0` (if you merged the Session 10 homework, you see something like `v0.8.0-2-g1a2b3c4`; that is fine)
 
 ```bash
 git switch -c feature/k8s
 ```
 
-سرویس‌های جلسه‌های قبل را روشن کنید. Pod‌ها باید MLflow را از طریق شبکه‌ی Docker به نام `mlops-lab` ببینند، پس این شبکه باید وجود داشته باشد:
+Start the services from earlier sessions. The pods must be able to reach MLflow through the Docker network called `mlops-lab`, so this network must exist:
 
 ```bash
 cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow
@@ -133,25 +131,25 @@ cd ~/mlops-lab/compose && docker compose up -d seaweedfs mlflow
 curl -s http://localhost:5050/health
 ```
 
-انتظار: `OK`
+Expected: `OK`
 
 ```bash
 cd ~/work/churn-mlops
 ```
 
-<bdi dir="rtl">Makefile جلسه‌ی ۱۰ را با Makefile این جلسه عوض کنید (هدف‌های قبلی همه در آن هستند):</bdi>
+Replace the Session 10 Makefile with the Makefile of this session (it contains all the old targets):
 
 ```bash
 cp $K/Makefile .
 ```
 
-حالا cluster را بسازید. این هدف دو کار می‌کند: اسکریپت دوره (`kind-up.sh`) را اجرا می‌کند که registry و cluster را می‌سازد، و بعد node را به شبکه‌ی `mlops-lab` وصل می‌کند تا pod‌ها بتوانند به `http://mlflow:5000` برسند:
+Now create the cluster. This target does two things: it runs the course script (`kind-up.sh`) that creates the registry and the cluster, and then it connects the node to the `mlops-lab` network so the pods can reach `http://mlflow:5000`:
 
 ```bash
 make k8s-up
 ```
 
-انتظار: **حدود ۱ دقیقه** (بار اول image مربوط به node هم دانلود می‌شود؛ در کلاس معمولاً آماده است). پیام‌های ساخت cluster می‌آیند و در انتها چیزی مثل این:
+Expected: **about 1 minute** (the first time, the node image is downloaded too; in class it is usually ready already). Cluster creation messages appear, and at the end something like this:
 
 ```
  ✓ Waiting ≤ 2m0s for control-plane = Ready ⏳
@@ -169,57 +167,57 @@ mlops-control-plane   Ready    control-plane   20s   v1.36.4   172.25.0.2    <no
 Cluster 'mlops' ready. Registry: localhost:5001  Ingress: http://localhost:8080
 ```
 
-(عددهایی مثل IP، زمان‌ها و معماری `arm64` یا `amd64` روی سیستم شما فرق دارند.) خط `Set kubectl context to "kind-mlops"` همان چیزی است که در هشدار بالا گفتیم. اتصال به شبکه‌ی `mlops-lab` ساکت انجام می‌شود و خروجی ندارد.
+(Numbers such as the IP, the times, and the `arm64` or `amd64` architecture are different on your system.) The line `Set kubectl context to "kind-mlops"` is exactly what we warned about above. Connecting to the `mlops-lab` network is silent and prints nothing.
 
-اگر دوباره `make k8s-up` بزنید بدون خطا تمام می‌شود، چون هر مرحله اول بررسی می‌کند که قبلاً انجام نشده باشد.
+If you run `make k8s-up` again, it finishes without errors, because every step first checks whether it was already done.
 
-<bdi dir="rtl">context را بررسی کنید:</bdi>
+Check the context:
 
 ```bash
 kubectl config current-context
 ```
 
-انتظار: `kind-mlops`
+Expected: `kind-mlops`
 
-اگر چیز دیگری دیدید، جدول عیب‌یابی را ببینید. حالا `alias` را بسازید که از این به بعد به‌جای `kubectl` بنویسید `k`:
+If you see something else, look at the troubleshooting table. Now create the `alias` so that from now on you type `k` instead of `kubectl`:
 
 ```bash
 alias k='kubectl --context kind-mlops'
 ```
 
-این alias فقط در همین ترمینال زنده است. هر وقت ترمینال تازه باز کردید (از جمله ترمینال ۲)، این خط را دوباره بزنید. در Windows فقط داخل WSL.
+This alias lives only in this terminal. Every time you open a new terminal (including Terminal 2), run this line again. On Windows, only inside WSL.
 
 ```bash
 k get nodes
 ```
 
-انتظار: یک node به نام `mlops-control-plane` با وضعیت `Ready` (ستون‌های `ROLES` برابر `control-plane`).
+Expected: one node named `mlops-control-plane` with the status `Ready` (the `ROLES` column shows `control-plane`).
 
-حالا ببینید container‌های Docker که kind ساخته:
+Now look at the Docker containers that kind created:
 
 ```bash
 docker ps --filter name=mlops-control-plane --filter name=kind-registry --format '{{.Names}}\t{{.Status}}'
 ```
 
-انتظار: دو ردیف، `mlops-control-plane` و `kind-registry`، هر دو `Up`. **node ما خودش یک container است**؛ همین است که به آن «Kubernetes in Docker» می‌گویند.
+Expected: two rows, `mlops-control-plane` and `kind-registry`, both `Up`. **Our node is itself a container**; this is why it is called "Kubernetes in Docker".
 
-<bdi dir="rtl">image برنامه باید در registry باشد. از جلسه‌ی ۹ باید `churn-api:0.7.0` را داشته باشید:</bdi>
+The app image must be in the registry. From Session 9 you should have `churn-api:0.7.0`:
 
 ```bash
 docker images churn-api:0.7.0
 ```
 
-اگر ردیفی نبود، ابتدا `make image` را بزنید (حدود ۱ دقیقه). بعد در هر دو حالت image را به registry بفرستید (اگر قبلاً فرستاده‌اید، سریع تمام می‌شود و ایرادی ندارد):
+If there is no row, run `make image` first (about 1 minute). Then, in both cases, push the image to the registry (if you already pushed it before, it finishes quickly and that is fine):
 
 ```bash
 make push
 ```
 
-انتظار: بدون خطا تمام می‌شود و در حدود دو ثانیه (لایه‌ها اگر از جلسه‌ی ۹ در registry هستند دوباره فرستاده نمی‌شوند).
+Expected: it finishes without errors in about two seconds (layers that are already in the registry from Session 9 are not sent again).
 
-## گام ۲ — manifestها و اولین استقرار (۲۰ دقیقه)
+## Step 2 — Manifests and the first deployment (20 min)
 
-پوشه‌ی `k8s/` را به پروژه کپی کنید:
+Copy the `k8s/` folder into the project:
 
 ```bash
 cp -r $K/k8s .
@@ -229,62 +227,62 @@ cp -r $K/k8s .
 ls k8s
 ```
 
-انتظار: چهار فایل `configmap.yaml`، `deployment.yaml`، `namespace.yaml`، `service.yaml`
+Expected: four files: `configmap.yaml`, `deployment.yaml`, `namespace.yaml`, `service.yaml`
 
-هر فایل را باز کنید و بخوانید. توضیح کامل خط‌به‌خط در [CODE.md](CODE.md) است؛ اینجا فقط ایده‌ی هر کدام را می‌گوییم.
+Open and read each file. The full line-by-line explanation is in [CODE.md](CODE.md); here we only give the idea of each one.
 
-**۱. namespace** — اتاق جدا برای همه‌ی چیزهای ما:
+**1. namespace** — a separate room for all our things:
 
 ```bash
 cat k8s/namespace.yaml
 ```
 
-انتظار: `kind: Namespace` با نام `churn`. هر فایل دیگر هم `namespace: churn` دارد.
+Expected: `kind: Namespace` with the name `churn`. Every other file also has `namespace: churn`.
 
-**۲. ConfigMap** — تنظیم‌های برنامه (فقط سه خط داده):
+**2. ConfigMap** — the app settings (only three lines of data):
 
 ```bash
 cat k8s/configmap.yaml
 ```
 
-انتظار: سه کلید `MLFLOW_TRACKING_URI` (آدرس `http://mlflow:5000`)، `MODEL_URI` (برابر `models:/churn@champion`) و `PREDICT_THRESHOLD`. اینها همان متغیرهای محیطی هستند که در جلسه‌های ۸ تا ۱۰ هم به برنامه می‌دادیم.
+Expected: three keys: `MLFLOW_TRACKING_URI` (the address `http://mlflow:5000`), `MODEL_URI` (equal to `models:/churn@champion`) and `PREDICT_THRESHOLD`. These are the same environment variables we gave the app in Sessions 8 to 10.
 
-**۳. Deployment** — مهم‌ترین فایل:
+**3. Deployment** — the most important file:
 
 ```bash
 cat k8s/deployment.yaml
 ```
 
-این بخش‌ها را پیدا کنید:
+Find these parts:
 
-| بخش | معنی |
+| Part | Meaning |
 | --- | --- |
-| `replicas: 2` | همیشه دو pod |
-| `strategy` با `maxUnavailable: 0` و `maxSurge: 1` | در به‌روزرسانی، اول یک pod تازه اضافه شود (۳ تا)، و فقط وقتی آماده شد یک قدیمی حذف شود. هیچ‌وقت کمتر از دو pod آماده نداریم |
-| `securityContext` با `runAsUser: 10001` | برنامه با کاربر معمولی اجرا شود، نه root |
-| `image: localhost:5001/churn-api:0.7.0` | image از registry محلی |
-| `envFrom` | همه‌ی کلیدهای ConfigMap به متغیر محیطی تبدیل شوند |
-| `readinessProbe` روی `/ready` | وقتی مدل بار شده باشد پاسخ ۲۰۰ است، وگرنه ۵۰۳؛ تا آن موقع به pod ترافیک نمی‌رسد |
-| `livenessProbe` روی `/health` | فقط می‌پرسد برنامه جواب می‌دهد یا نه؛ سه شکست پشت‌سرهم یعنی restart |
-| `resources` | requests: `100m` پردازنده و `256Mi` حافظه. limits: `500m` و `512Mi` |
+| `replicas: 2` | Always two pods |
+| `strategy` with `maxUnavailable: 0` and `maxSurge: 1` | During an update, first one new pod is added (3 in total), and only when it is ready is one old pod removed. We never have fewer than two ready pods |
+| `securityContext` with `runAsUser: 10001` | The app runs as a normal user, not root |
+| `image: localhost:5001/churn-api:0.7.0` | The image from the local registry |
+| `envFrom` | All keys of the ConfigMap become environment variables |
+| `readinessProbe` on `/ready` | When the model is loaded the answer is 200, otherwise 503; until then the pod gets no traffic |
+| `livenessProbe` on `/health` | It only asks whether the app answers; three failures in a row mean a restart |
+| `resources` | requests: `100m` CPU and `256Mi` memory. limits: `500m` and `512Mi` |
 
-(`100m` یعنی یک‌دهم هسته‌ی پردازنده؛ `Mi` یعنی مگابایت دودویی.)
+(`100m` means one tenth of a CPU core; `Mi` means mebibytes, the binary megabyte.)
 
-**۴. Service**:
+**4. Service**:
 
 ```bash
 cat k8s/service.yaml
 ```
 
-انتظار: `type` نوشته نشده (پیش‌فرض ClusterIP: آدرس فقط داخل cluster)، پورت ۸۰ که به `targetPort: http` می‌رسد، یعنی پورتی که در Deployment اسمش `http` است (۸۰۰۰). Service pod‌ها را با `selector: app: churn-api` پیدا می‌کند.
+Expected: no `type` is written (the default is ClusterIP: an address only inside the cluster), and port 80 goes to `targetPort: http`, which is the port named `http` in the Deployment (8000). The Service finds the pods with `selector: app: churn-api`.
 
-حالا استقرار. هدف `k8s-deploy` اول namespace را می‌سازد، بعد همه‌ی پوشه را اعمال می‌کند، و منتظر می‌ماند همه‌ی pod‌ها آماده شوند:
+Now deploy. The `k8s-deploy` target first creates the namespace, then applies the whole folder, and waits until all pods are ready:
 
 ```bash
 make k8s-deploy
 ```
 
-انتظار: **حدود ۱۱ ثانیه** (بار اول، اگر image را قبلاً در node نداشته باشد، چند ثانیه بیشتر برای دانلود). خروجی چیزی مثل این است:
+Expected: **about 11 seconds** (the first time, if the node does not have the image yet, a few seconds more for the download). The output looks something like this:
 
 ```
 kubectl --context kind-mlops apply -f k8s/namespace.yaml
@@ -300,45 +298,45 @@ Waiting for deployment "churn-api" rollout to finish: 1 of 2 updated replicas ar
 deployment "churn-api" successfully rolled out
 ```
 
-چرا namespace را جدا اول اعمال می‌کنیم؟ چون در `apply -f k8s/` فایل‌ها به ترتیب الفبا خوانده می‌شوند و `configmap.yaml` قبل از `namespace.yaml` می‌آید؛ بدون namespace آماده، ConfigMap خطای `namespace "churn" not found` می‌داد.
+Why do we apply the namespace separately first? Because with `apply -f k8s/` the files are read in alphabetical order, and `configmap.yaml` comes before `namespace.yaml`; without a ready namespace, the ConfigMap would fail with `namespace "churn" not found`.
 
-وضعیت را ببینید:
+Look at the status:
 
 ```bash
 make k8s-status
 ```
 
-انتظار: چهار جدول پشت‌سرهم و در انتها تاریخچه‌ی rollout:
+Expected: four tables one after another, and at the end the rollout history:
 
-- <bdi dir="rtl">`deployment.apps/churn-api` با `READY 2/2`</bdi>
-- یک `replicaset.apps/churn-api-<عدد-و-حرف>` با `DESIRED 2` و `READY 2`
-- دو `pod/churn-api-<...>` هر دو `1/1` و `Running`
-- <bdi dir="rtl">`service/churn-api` از نوع `ClusterIP` با پورت `80/TCP`</bdi>
-- جدول `REVISION` / `CHANGE-CAUSE` با یک ردیف (revision شماره‌ی `1`)
+- `deployment.apps/churn-api` with `READY 2/2`
+- one `replicaset.apps/churn-api-<number-and-letters>` with `DESIRED 2` and `READY 2`
+- two `pod/churn-api-<...>`, both `1/1` and `Running`
+- `service/churn-api` of type `ClusterIP` with port `80/TCP`
+- a `REVISION` / `CHANGE-CAUSE` table with one row (revision number `1`)
 
-**زنجیره را ببینید:** Deployment یک ReplicaSet ساخت، ReplicaSet دو Pod ساخت. نام pod از نام ReplicaSet شروع می‌شود (`churn-api-79dd5596d8-...`)؛ برای همین از نام pod می‌شود فهمید به کدام نسخه‌ی Deployment تعلق دارد. (حرف‌های وسط نام در سیستم شما فرق دارند.)
+**See the chain:** the Deployment created a ReplicaSet, and the ReplicaSet created two Pods. The pod name starts with the ReplicaSet name (`churn-api-79dd5596d8-...`); this is how you can tell from a pod's name which version of the Deployment it belongs to. (The letters in the middle of the name are different on your system.)
 
-<bdi dir="rtl">pod‌ها را با جزئیات ببینید:</bdi>
+Look at the pods in detail:
 
 ```bash
 k -n churn get pods -o wide
 ```
 
-انتظار: دو pod با `READY 1/1`، `STATUS Running`، `RESTARTS 0`، هر کدام یک IP داخلی مثل `10.244.0.7` و `NODE` برابر `mlops-control-plane`. هر دو روی یک node هستند چون cluster ما یک node دارد.
+Expected: two pods with `READY 1/1`, `STATUS Running`, `RESTARTS 0`, each with an internal IP like `10.244.0.7` and `NODE` equal to `mlops-control-plane`. Both are on the same node because our cluster has one node.
 
-بقیه‌ی منابع namespace را هم ببینید:
+Look at the other resources of the namespace too:
 
 ```bash
 k -n churn get deploy,rs,svc,cm
 ```
 
-انتظار: Deployment با `2/2`، یک ReplicaSet، Service از نوع `ClusterIP`، و دو ConfigMap: `churn-api-config` (با `DATA 3`، مال ما) و `kube-root-ca.crt` (خودکار ساخته شده، کاری به آن نداشته باشید).
+Expected: the Deployment with `2/2`, one ReplicaSet, a Service of type `ClusterIP`, and two ConfigMaps: `churn-api-config` (with `DATA 3`, ours) and `kube-root-ca.crt` (created automatically; ignore it).
 
-## گام ۳ — دسترسی، لاگ و رویدادها (۱۵ دقیقه)
+## Step 3 — Access, logs and events (15 min)
 
-<bdi dir="rtl">Service از نوع ClusterIP فقط داخل cluster دیده می‌شود. برای تست از لپ‌تاپ یک تونل موقت می‌سازیم.</bdi>
+A ClusterIP Service is visible only inside the cluster. To test from your laptop, we create a temporary tunnel.
 
-**ترمینال ۲ را باز کنید** (یا یک tab تازه) و در آن:
+**Open Terminal 2** (or a new tab) and in it run:
 
 ```bash
 cd ~/work/churn-mlops
@@ -348,42 +346,42 @@ cd ~/work/churn-mlops
 make k8s-forward
 ```
 
-انتظار: دو خط، و ترمینال پر می‌ماند (**نبندید و Ctrl+C نزنید**):
+Expected: two lines, and the terminal stays busy (**do not close it and do not press Ctrl+C**):
 
 ```
 Forwarding from 127.0.0.1:8002 -> 8000
 Forwarding from [::1]:8002 -> 8000
 ```
 
-(`8002` پورت لپ‌تاپ است؛ پورت ۸۰۰۱ مال container جلسه‌ی ۹ بود و ۸۰۹۰ مال VM جلسه‌ی ۱۰.) `make k8s-forward` از Makefile اسم context را خودش می‌دهد، پس به alias نیازی ندارد.
+(`8002` is the laptop port; port 8001 belonged to the Session 9 container and 8090 to the Session 10 VM.) `make k8s-forward` passes the context name itself from the Makefile, so it does not need the alias.
 
-**به ترمینال ۱ برگردید** (و اگر alias را زده‌اید ادامه دهید):
+**Go back to Terminal 1** (and make sure the alias is set):
 
 ```bash
 curl -s localhost:8002/ready
 ```
 
-انتظار (شماره‌ی نسخه همان نسخه‌ی `@champion` شماست): `{"status":"ready","model_version":"2"}`
+Expected (the version number is the version of your `@champion`): `{"status":"ready","model_version":"2"}`
 
 ```bash
 curl -s -X POST localhost:8002/predict -H 'Content-Type: application/json' -d @examples/customer.json
 ```
 
-انتظار:
+Expected:
 
 ```
 {"churn_probability":0.9032,"churn":true,"threshold":0.5,"model_version":"2"}
 ```
 
-همان عدد ۰٫۹۰۳۲ جلسه‌های ۸ تا ۱۰: برنامه همان است، فقط اجراکننده عوض شده.
+It is the same 0.9032 as in Sessions 8 to 10: the app is the same, only what runs it has changed.
 
-### لاگ
+### Logs
 
 ```bash
 k -n churn logs deploy/churn-api --tail=5
 ```
 
-انتظار: اول یک خط `Found 2 pods, using pod/churn-api-...` (چون Deployment دو pod دارد، kubectl یکی را انتخاب کرد)، و بعد پنج خط JSON: درخواست‌های `/ready` و `/health` که خود Kubernetes برای probe می‌فرستد، و آخر `prediction` و `request POST /predict` با `"status": 200`. لاگ برنامه (JSON ساخت‌یافته جلسه‌ی ۸) همین‌جا است و به فایل نمی‌رود: برنامه روی stdout می‌نویسد و Kubernetes جمعش می‌کند.
+Expected: first a line `Found 2 pods, using pod/churn-api-...` (because the Deployment has two pods, kubectl picked one), and then five JSON lines: the `/ready` and `/health` requests that Kubernetes itself sends for the probes, and at the end `prediction` and `request POST /predict` with `"status": 200`. The app log (the structured JSON from Session 8) is right here and does not go to a file: the app writes to stdout and Kubernetes collects it.
 
 ### events
 
@@ -391,13 +389,13 @@ k -n churn logs deploy/churn-api --tail=5
 k -n churn get events --sort-by=.lastTimestamp
 ```
 
-انتظار: به ترتیب زمان، رویدادهای ساخت: `Scheduled` (pod به node رسید)، `SuccessfulCreate` (ReplicaSet دو pod ساخت)، `Pulled` (image آماده شد؛ مثلاً `... in 19ms` چون قبلاً در node بود)، `Created`، `Started`. **یک خط `Warning` هم برای هر pod می‌بینید که نباید بترسید:**
+Expected: in time order, the creation events: `Scheduled` (the pod reached the node), `SuccessfulCreate` (the ReplicaSet created two pods), `Pulled` (the image is ready; for example `... in 19ms` because it was already on the node), `Created`, `Started`. **You also see one `Warning` line for each pod; do not be afraid of it:**
 
 ```
 Warning  Unhealthy  ...  Readiness probe failed: Get "http://10.244.0.6:8000/ready": dial tcp 10.244.0.6:8000: connect: connection refused
 ```
 
-یعنی اولین آزمون readiness، پنج ثانیه بعد از شروع، رسید و uvicorn هنوز بالا نیامده بود (`connection refused`). این **عادی** است: pod فقط تا آن موقع `0/1` ماند و بعد آماده شد. فقط اگر این هشدار تکرار شد و pod آماده نشد باید نگران شد.
+It means the first readiness check arrived five seconds after the start and uvicorn was not up yet (`connection refused`). This is **normal**: the pod stayed `0/1` only until then and then became ready. You should only worry if this warning keeps repeating and the pod never becomes ready.
 
 ### describe
 
@@ -405,7 +403,7 @@ Warning  Unhealthy  ...  Readiness probe failed: Get "http://10.244.0.6:8000/rea
 k -n churn describe pod -l app=churn-api | grep -E "^Name:|Limits|Requests|cpu|memory|Liveness|Readiness|Environment Variables from|churn-api-config"
 ```
 
-انتظار: برای هر pod چند خط از جمله:
+Expected: for each pod, several lines including:
 
 ```
     Limits:
@@ -420,62 +418,62 @@ k -n churn describe pod -l app=churn-api | grep -E "^Name:|Limits|Requests|cpu|m
       churn-api-config  ConfigMap  Optional: false
 ```
 
-همان چیزی که در YAML نوشتید، همین‌جا از زبان cluster تأیید می‌شود. (اگر `describe` کامل را می‌خواهید بخوانید بدون `grep` اجرا کنید؛ بخش `Events:` آخر آن هم مفید است.)
+What you wrote in the YAML is confirmed here in the cluster's own words. (If you want to read the complete `describe`, run it without `grep`; its `Events:` section at the end is useful too.)
 
-### خود-ترمیمی (self-healing)
+### Self-healing
 
-اول نام pod‌ها را ببینید:
+First look at the pod names:
 
 ```bash
 k -n churn get pods
 ```
 
-نام یکی از آنها را کپی کنید و جای `NAME` بگذارید (خودتان باید نام واقعی را بنویسید؛ چیزی مثل `churn-api-79dd5596d8-t9k5m`):
+Copy the name of one of them and put it in place of `NAME` (you must type the real name yourself; it looks like `churn-api-79dd5596d8-t9k5m`):
 
 ```bash
 k -n churn delete pod NAME
 ```
 
-انتظار: `pod "churn-api-..." deleted from churn namespace`. بلافاصله دوباره فهرست را ببینید:
+Expected: `pod "churn-api-..." deleted from churn namespace`. Immediately list the pods again:
 
 ```bash
 k -n churn get pods
 ```
 
-انتظار: باز **دو pod** هست، ولی یکی تازه است (`AGE` چند ثانیه)، و در ثانیه‌های اول `0/1 Running`. حدود ۱۲ ثانیه بعد دوباره بزنید و هر دو `1/1` می‌شوند. ReplicaSet دید که ۲ تا لازم است و فقط ۱ تا هست، پس خودش یکی ساخت. شما هیچ کاری نکردید. همین فرق Kubernetes با «یک container که با دست اجرا کردید» است. (برخلاف systemd جلسه‌ی ۱۰ این بار حتی لازم نبود ماشین سالم باشد؛ pod جدید ممکن است روی node دیگر بیاید.)
+Expected: there are again **two pods**, but one is new (`AGE` a few seconds), and in the first seconds it is `0/1 Running`. Run it again after about 12 seconds and both are `1/1`. The ReplicaSet saw that 2 are needed and only 1 existed, so it created one by itself. You did nothing. This is the difference between Kubernetes and "a container you started by hand". (Unlike the systemd of Session 10, this time the machine does not even have to be healthy; the new pod may start on another node.)
 
-اگر ترمینال ۲ یک‌باره پیام `lost connection to pod` یا خطای مشابه داد: port-forward به یک pod مشخص وصل می‌شود، و آن pod را کشتید. در ترمینال ۲ دوباره `make k8s-forward` بزنید. در ادامه‌ی گام‌ها هم هر وقت pod‌ها عوض شدند همین کار را بکنید.
+If Terminal 2 suddenly shows `lost connection to pod` or a similar error: port-forward connects to one specific pod, and you killed that pod. In Terminal 2 run `make k8s-forward` again. Do the same in the following steps whenever the pods change.
 
-## گام ۴ — rollout و rollout undo (۱۵ دقیقه)
+## Step 4 — Rollout and rollout undo (15 min)
 
-### به‌روزرسانی خراب
+### A broken update
 
-سناریو: کسی tag تازه‌ای را در Deployment گذاشته که وجود ندارد. image `0.7.1` را ما هرگز نساختیم:
+Scenario: someone put a new tag in the Deployment that does not exist. We never built image `0.7.1`:
 
 ```bash
 k -n churn set image deployment/churn-api api=localhost:5001/churn-api:0.7.1
 ```
 
-انتظار: `deployment.apps/churn-api image updated`
+Expected: `deployment.apps/churn-api image updated`
 
 ```bash
 k -n churn rollout status deployment/churn-api --timeout=45s
 ```
 
-انتظار: بعد از ۴۵ ثانیه:
+Expected: after 45 seconds:
 
 ```
 Waiting for deployment "churn-api" rollout to finish: 1 out of 2 new replicas have been updated...
 error: timed out waiting for the condition
 ```
 
-این پیام یعنی «چیزی درست پیش نرفت؛ **events را بخوان**». pod‌ها را ببینید:
+This message means "something did not go right; **read the events**". Look at the pods:
 
 ```bash
 k -n churn get pods
 ```
 
-انتظار: سه pod. دو pod قدیمی `1/1 Running` و یک pod تازه با `0/1` و وضعیت `ErrImagePull` یا `ImagePullBackOff`:
+Expected: three pods. Two old pods `1/1 Running` and one new pod with `0/1` and the status `ErrImagePull` or `ImagePullBackOff`:
 
 ```
 churn-api-79dd5596d8-t9k5m   1/1   Running            0   76s
@@ -483,35 +481,35 @@ churn-api-79dd5596d8-xzg47   1/1   Running            0   76s
 churn-api-b4f9664df-hdrhp    0/1   ImagePullBackOff   0   45s
 ```
 
-(`BackOff` یعنی «دانلود شکست خورد و دوباره بعد از مدتی امتحان می‌کنم، هر بار با فاصله‌ی بیشتر».) علتش را از events بخوانید:
+(`BackOff` means "the download failed and I will try again after a while, each time with a longer gap".) Read the cause from the events:
 
 ```bash
 k -n churn get events --sort-by=.lastTimestamp
 ```
 
-انتظار: خطی مثل زیر (کوتاه شده):
+Expected: a line like the one below (shortened):
 
 ```
 Failed to pull image "localhost:5001/churn-api:0.7.1": rpc error: code = NotFound desc = failed to pull and unpack image ... localhost:5001/churn-api:0.7.1: not found
 ```
 
-در `Events` بعد از آن `Error: ErrImagePull` و `Error: ImagePullBackOff` هم می‌آید. علت روشن است: `not found` یعنی آن tag در registry نیست.
+After it, `Error: ErrImagePull` and `Error: ImagePullBackOff` also appear in `Events`. The cause is clear: `not found` means that tag is not in the registry.
 
-**نکته‌ی اصلی:** با اینکه rollout گیر کرد، کاربران هیچ مشکلی ندیدند. دو pod قدیمی هنوز `1/1` هستند و Service فقط به آنها ترافیک می‌دهد. این نتیجه‌ی `maxUnavailable: 0` است: تا pod تازه آماده نشود، قدیمی حذف نمی‌شود. اگر port-forward زنده است امتحان کنید:
+**The main point:** even though the rollout got stuck, users saw no problem. The two old pods are still `1/1` and the Service sends traffic only to them. This is the result of `maxUnavailable: 0`: until the new pod is ready, the old ones are not removed. If the port-forward is still alive, try:
 
 ```bash
 curl -s localhost:8002/ready
 ```
 
-انتظار: همچنان `{"status":"ready","model_version":"2"}`
+Expected: still `{"status":"ready","model_version":"2"}`
 
-تاریخچه‌ی Deployment:
+The Deployment history:
 
 ```bash
 k -n churn rollout history deployment/churn-api
 ```
 
-انتظار:
+Expected:
 
 ```
 REVISION  CHANGE-CAUSE
@@ -519,34 +517,34 @@ REVISION  CHANGE-CAUSE
 2         <none>
 ```
 
-<bdi dir="rtl">revision شماره‌ی ۲ همین نسخه‌ی خراب است. ستون `CHANGE-CAUSE` خالی است و بعداً پرش می‌کنیم. حالا برگردید به نسخه‌ی قبل:</bdi>
+Revision 2 is this broken version. The `CHANGE-CAUSE` column is empty; we will fill it in later. Now go back to the previous version:
 
 ```bash
 k -n churn rollout undo deployment/churn-api
 ```
 
-انتظار: دو خط. اول یک `Warning` و بعد خود نتیجه:
+Expected: two lines. First a `Warning` and then the result itself:
 
 ```
 Warning: resource deployments/churn-api was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
 deployment.apps/churn-api rolled back
 ```
 
-**هشدار را بفهمید:** `kubectl apply` یک یادداشت (annotation) روی Deployment می‌گذارد که می‌گوید «آخرین فایلی که اعمال شد این بود». `rollout undo` آن یادداشت را عوض نمی‌کند. یعنی فایل `deployment.yaml` شما و واقعیت cluster موقتاً کمی فرق دارند. اینجا ایرادی ندارد چون فایل ما هنوز image درست (`0.7.0`) را دارد. در تیم‌های واقعی، منبع حقیقت فایل‌ها در Git است و برگشت دائمی یعنی فایل را در Git درست کنید و دوباره `apply` کنید.
+**Understand the warning:** `kubectl apply` puts a note (an annotation) on the Deployment saying "the last file applied was this one". `rollout undo` does not change that note. This means your `deployment.yaml` file and the reality in the cluster are briefly a little different. Here this is fine because our file still has the correct image (`0.7.0`). In real teams, the source of truth is the files in Git, and a permanent rollback means fixing the file in Git and running `apply` again.
 
 ```bash
 k -n churn rollout status deployment/churn-api
 ```
 
-انتظار: `deployment "churn-api" successfully rolled out`
+Expected: `deployment "churn-api" successfully rolled out`
 
 ```bash
 k -n churn rollout history deployment/churn-api
 ```
 
-انتظار: دو ردیف، `2` و `3` (نه `1` و `2`). undo یک revision تازه (۳) با همان محتوای revision ۱ ساخت و ۱ را حذف کرد. شماره همیشه بالا می‌رود.
+Expected: two rows, `2` and `3` (not `1` and `2`). The undo created a new revision (3) with the same content as revision 1 and removed 1. The number only goes up.
 
-برای اینکه تاریخچه برای آدم‌ها خوانا باشد، دلیل تغییر را روی Deployment ثبت کنید:
+To make the history readable for people, record the reason for the change on the Deployment:
 
 ```bash
 k -n churn annotate deployment/churn-api kubernetes.io/change-cause="serve @champion again" --overwrite
@@ -556,25 +554,25 @@ k -n churn annotate deployment/churn-api kubernetes.io/change-cause="serve @cham
 k -n churn rollout history deployment/churn-api
 ```
 
-انتظار: ردیف آخر (revision فعلی) حالا در ستون `CHANGE-CAUSE` متن `serve @champion again` را دارد.
+Expected: the last row (the current revision) now has the text `serve @champion again` in the `CHANGE-CAUSE` column.
 
-### تغییر مدل با ConfigMap
+### Changing the model with a ConfigMap
 
-حالا یک تغییر دیگر: به‌جای تغییر image، **نسخه‌ی مدل** را عوض می‌کنیم. ConfigMap را با دستور `patch` تغییر دهید تا مدل نسخه‌ی ۱ شود (به‌جای `@champion`):
+Now another change: instead of changing the image, we change the **model version**. Change the ConfigMap with the `patch` command so that the model becomes version 1 (instead of `@champion`):
 
 ```bash
 k -n churn patch configmap churn-api-config -p '{"data":{"MODEL_URI":"models:/churn/1"}}'
 ```
 
-انتظار: `configmap/churn-api-config patched`
+Expected: `configmap/churn-api-config patched`
 
-<bdi dir="rtl">pod‌ها را بررسی کنید. برای اینکه مطمئن باشیم مستقیم از داخل یک pod می‌پرسیم (با port-forward ممکن است به pod دیگری برسید):</bdi>
+Check the pods. To be sure, we ask directly from inside a pod (with port-forward you might reach a different pod):
 
 ```bash
 k -n churn exec deploy/churn-api -- python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8000/ready').read().decode())"
 ```
 
-انتظار: هنوز `{"status":"ready","model_version":"2"}`. **ConfigMap عوض شد ولی pod‌ها نه.** دلیل: متغیرهای محیطی فقط هنگام شروع pod خوانده می‌شوند. باید pod‌ها دوباره ساخته شوند، و ساده‌ترین راه، یک rolling restart است:
+Expected: still `{"status":"ready","model_version":"2"}`. **The ConfigMap changed but the pods did not.** The reason: environment variables are read only when a pod starts. The pods must be created again, and the simplest way is a rolling restart:
 
 ```bash
 k -n churn rollout restart deployment/churn-api
@@ -584,15 +582,15 @@ k -n churn rollout restart deployment/churn-api
 k -n churn rollout status deployment/churn-api
 ```
 
-انتظار: چند خط `Waiting for deployment...` و در انتها `successfully rolled out`.
+Expected: several `Waiting for deployment...` lines and at the end `successfully rolled out`.
 
 ```bash
 k -n churn exec deploy/churn-api -- python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8000/ready').read().decode())"
 ```
 
-انتظار: `{"status":"ready","model_version":"1"}`. حالا مدل نسخه‌ی ۱ است.
+Expected: `{"status":"ready","model_version":"1"}`. Now the model is version 1.
 
-مشکل پیش آمد؛ آن را با `rollout undo` برمی‌گردانیم؟
+Suppose that was a mistake. Do we go back with `rollout undo`?
 
 ```bash
 k -n churn rollout undo deployment/churn-api
@@ -602,23 +600,23 @@ k -n churn rollout undo deployment/churn-api
 k -n churn rollout status deployment/churn-api
 ```
 
-انتظار: `successfully rolled out`. حالا نسخه را بپرسید:
+Expected: `successfully rolled out`. Now ask for the version:
 
 ```bash
 k -n churn exec deploy/churn-api -- python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8000/ready').read().decode())"
 ```
 
-انتظار: **هنوز** `{"status":"ready","model_version":"1"}`!
+Expected: **still** `{"status":"ready","model_version":"1"}`!
 
-چرا؟ `rollout undo` فقط **قالب pod** (image، probe، resources...) را برمی‌گرداند. ConfigMap بخشی از تاریخچه‌ی Deployment نیست و جدا زندگی می‌کند. pod‌های تازه همان ConfigMap فعلی را (که `models:/churn/1` دارد) می‌خوانند. این یک دام واقعی است: **undo همه‌چیز را برنمی‌گرداند.**
+Why? `rollout undo` restores only the **pod template** (image, probes, resources...). The ConfigMap is not part of the Deployment history and lives on its own. The new pods read the current ConfigMap (which has `models:/churn/1`). This is a real trap: **undo does not roll back everything.**
 
-راه درست: فایل را به حالت درست خودش (که در Git و پوشه‌ی `k8s/` است) برگردانید، دوباره اعمال کنید، و pod‌ها را restart کنید:
+The right way: put the file back to its correct state (which is in Git and in the `k8s/` folder), apply it again, and restart the pods:
 
 ```bash
 k apply -f k8s/configmap.yaml
 ```
 
-انتظار: `configmap/churn-api-config configured`
+Expected: `configmap/churn-api-config configured`
 
 ```bash
 k -n churn rollout restart deployment/churn-api
@@ -632,15 +630,15 @@ k -n churn rollout status deployment/churn-api
 k -n churn exec deploy/churn-api -- python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8000/ready').read().decode())"
 ```
 
-انتظار: `{"status":"ready","model_version":"2"}`، یعنی دوباره `@champion`. درس: **فایل‌های `k8s/` در Git منبع حقیقت‌اند.** هر تغییر دستی (`patch`، `set image`) را بعد از تست یا به فایل منتقل کنید، یا با `apply` از فایل پاک کنید.
+Expected: `{"status":"ready","model_version":"2"}`, which means `@champion` again. The lesson: **the files in `k8s/` in Git are the source of truth.** After testing, move every manual change (`patch`, `set image`) into the file, or wipe it out by running `apply` from the file.
 
-اگر پورت‌فوروارد در ترمینال ۲ قطع شده، همان‌جا دوباره `make k8s-forward` بزنید (pod‌هایی که به آنها وصل بود عوض شدند).
+If the port-forward in Terminal 2 has dropped, run `make k8s-forward` again there (the pods it was connected to have changed).
 
-## گام ۵ — readiness در عمل و پایان (۱۵ دقیقه)
+## Step 5 — Readiness in action and wrap-up (15 min)
 
-آخرین آزمایش: ببینیم readiness probe در یک خرابی واقعی چه می‌کند. سناریو: MLflow خاموش می‌شود، و درست در همان لحظه یک rollout شروع می‌شود (مثلاً یک deploy عادی).
+The last experiment: let's see what the readiness probe does in a real failure. Scenario: MLflow is switched off, and at that exact moment a rollout starts (for example a normal deploy).
 
-ابتدا در ترمینال ۲ بررسی کنید port-forward زنده است. اگر قطع شده، دوباره `make k8s-forward` بزنید. بعد در ترمینال ۱ MLflow را خاموش کنید:
+First, in Terminal 2, check that the port-forward is alive. If it has dropped, run `make k8s-forward` again. Then in Terminal 1, switch off MLflow:
 
 ```bash
 cd ~/mlops-lab/compose && docker compose stop mlflow
@@ -650,7 +648,7 @@ cd ~/mlops-lab/compose && docker compose stop mlflow
 cd ~/work/churn-mlops
 ```
 
-حالا یک rollout شروع کنید:
+Now start a rollout:
 
 ```bash
 k -n churn rollout restart deployment/churn-api
@@ -660,42 +658,42 @@ k -n churn rollout restart deployment/churn-api
 k -n churn rollout status deployment/churn-api --timeout=40s
 ```
 
-انتظار: بعد از ۴۰ ثانیه `error: timed out waiting for the condition`. pod‌ها را ببینید:
+Expected: after 40 seconds `error: timed out waiting for the condition`. Look at the pods:
 
 ```bash
 k -n churn get pods
 ```
 
-انتظار: یک pod تازه با `0/1 Running` (و `RESTARTS 0`) و دو pod قدیمی `1/1`. تازه‌ای **نه مرده و نه restart شده؛ فقط آماده نیست.** علت را در لاگ همان pod ببینید (نام pod با `0/1` را بگذارید):
+Expected: one new pod with `0/1 Running` (and `RESTARTS 0`) and two old pods `1/1`. The new one is **neither dead nor restarted; it is just not ready.** See the cause in the log of that pod (use the name of the pod with `0/1`):
 
 ```bash
 k -n churn logs NAME | grep model_load_failed
 ```
 
-(فقط `--tail` کافی نیست: این خط یک بار هنگام روشن شدن pod چاپ می‌شود و probeها هر چند ثانیه خط تازه می‌نویسند.) انتظار: یک خط با `"event": "model_load_failed"` و `"uri": "models:/churn@champion"` و پیامی مثل `MLflow server not reachable at http://mlflow:5000 (ConnectionError)`. و در events:
+(`--tail` alone is not enough: this line is printed once when the pod starts, and the probes write new lines every few seconds.) Expected: one line with `"event": "model_load_failed"` and `"uri": "models:/churn@champion"` and a message like `MLflow server not reachable at http://mlflow:5000 (ConnectionError)`. And in the events:
 
 ```bash
 k -n churn get events --sort-by=.lastTimestamp
 ```
 
-انتظار: خطی مثل `Readiness probe failed: HTTP probe failed with statuscode: 503`. برنامه خودش ۵۰۳ می‌دهد چون مدل را نتوانسته بار کند.
+Expected: a line like `Readiness probe failed: HTTP probe failed with statuscode: 503`. The app itself returns 503 because it could not load the model.
 
-حالا مهم‌ترین نکته: **کاربران چه می‌بینند؟** چند بار پشت‌سرهم درخواست بزنید:
+Now the most important point: **what do users see?** Send several requests in a row:
 
 ```bash
 for i in 1 2 3 4; do curl -s localhost:8002/ready; echo; done
 ```
 
-انتظار: چهار بار `{"status":"ready","model_version":"2"}`. هیچ خطایی نیست، چون Service فقط به دو pod قدیمی (آماده) ترافیک می‌دهد و pod ناآماده را کنار گذاشته. این کار readiness است.
+Expected: four times `{"status":"ready","model_version":"2"}`. There are no errors, because the Service sends traffic only to the two old (ready) pods and leaves out the pod that is not ready. This is what readiness does.
 
-و **liveness چه کرد؟** هیچ. `RESTARTS` صفر ماند، چون `/health` همچنان ۲۰۰ می‌داد (برنامه زنده بود، فقط مدل نداشت). Restart هم کمکی نمی‌کرد؛ مشکل MLflow بود، نه برنامه. فرق این دو را حفظ کنید:
+And **what did liveness do?** Nothing. `RESTARTS` stayed zero, because `/health` still returned 200 (the app was alive, it just did not have a model). A restart would not have helped either; the problem was MLflow, not the app. Remember the difference between the two:
 
-| probe | سؤال | شکست یعنی |
+| Probe | Question | Failure means |
 | --- | --- | --- |
-| readiness | آماده‌ی ترافیک هستی؟ | از Service بیرون بمان (restart نه) |
-| liveness | زنده‌ای؟ | container را restart کن |
+| readiness | Are you ready for traffic? | Stay out of the Service (no restart) |
+| liveness | Are you alive? | Restart the container |
 
-<bdi dir="rtl">MLflow را دوباره روشن کنید:</bdi>
+Switch MLflow back on:
 
 ```bash
 cd ~/mlops-lab/compose && docker compose start mlflow
@@ -705,7 +703,7 @@ cd ~/mlops-lab/compose && docker compose start mlflow
 curl -s http://localhost:5050/health
 ```
 
-انتظار: `OK` (اگر چند ثانیه‌ی اول خطا داد، کمی صبر کنید و دوباره بزنید)
+Expected: `OK` (if it gives an error in the first few seconds, wait a little and try again)
 
 ```bash
 cd ~/work/churn-mlops
@@ -715,7 +713,7 @@ cd ~/work/churn-mlops
 k -n churn get pods
 ```
 
-انتظار: **pod ناآماده هنوز `0/1` است** و خودش درست نمی‌شود. چرا؟ برنامه مدل را فقط هنگام شروع بار می‌کند؛ بعد از آن دیگر تلاش نمی‌کند. راه‌حل: همان pod را بکشید تا جانشین تازه‌اش مدل را بار کند (نام pod با `0/1` را بگذارید):
+Expected: **the not-ready pod is still `0/1`** and does not fix itself. Why? The app loads the model only at startup; after that it does not try again. The fix: delete that pod so that its replacement loads the model (use the name of the pod with `0/1`):
 
 ```bash
 k -n churn delete pod NAME
@@ -725,43 +723,43 @@ k -n churn delete pod NAME
 k -n churn rollout status deployment/churn-api --timeout=120s
 ```
 
-انتظار: `successfully rolled out`. rollout که گیر کرده بود تمام شد. بررسی نهایی:
+Expected: `successfully rolled out`. The rollout that was stuck is finished. Final check:
 
 ```bash
 k -n churn get pods
 ```
 
-انتظار: دو pod، هر دو `1/1 Running`.
+Expected: two pods, both `1/1 Running`.
 
-این رفتار («ناآماده ماندن تا کسی دخالت کند») نقطه‌ی ضعف است و در تکلیف روی آن فکر می‌کنید.
+This behavior ("staying not ready until someone steps in") is a weak point, and you will think about it in the homework.
 
-### <bdi dir="rtl">commit و tag</bdi>
+### Commit and tag
 
-وضعیت Git:
+Git status:
 
 ```bash
 git status --short
 ```
 
-انتظار: `Makefile` با `M` و `k8s/` با `??`.
+Expected: `Makefile` with `M` and `k8s/` with `??`.
 
 ```bash
 git add k8s Makefile && git commit -m "feat: deploy the API to Kubernetes (kind)"
 ```
 
-انتظار: پنج فایل تغییر کرده است (`Makefile` به‌روز شد و چهار فایل داخل `k8s/` تازه‌اند).
+Expected: five files changed (`Makefile` was updated and the four files inside `k8s/` are new).
 
 ```bash
 git status --short
 ```
 
-انتظار: خالی.
+Expected: empty.
 
 ```bash
 git push -u origin feature/k8s
 ```
 
-در Gitea (`http://localhost:3000`) برای شاخه‌ی `feature/k8s` یک Pull Request بسازید و در توضیح بنویسید:
+In Gitea (`http://localhost:3000`) create a Pull Request for the branch `feature/k8s` and write this in the description:
 
 ```
 Deploy the inference API to Kubernetes (kind cluster "mlops").
@@ -771,7 +769,7 @@ Makefile: k8s-up, k8s-deploy, k8s-status, k8s-forward (every kubectl call uses -
 No Secret needed: MLflow proxies the artifacts.
 ```
 
-بازبینی و Merge کنید، بعد:
+Review and merge it, then:
 
 ```bash
 git switch main && git pull
@@ -787,63 +785,61 @@ git push origin v0.9.0
 
 ---
 
-## بررسی پایان کار
+## Final check
 
-<bdi dir="rtl">cluster و pod‌ها باید روشن باشند (`k -n churn get pods` دو pod `1/1` را نشان بدهد)، و MLflow هم باید روشن باشد. بعد:</bdi>
+The cluster and the pods must be running (`k -n churn get pods` shows two `1/1` pods), and MLflow must be running too. Then:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s11
 ```
 
-انتظار: همه‌ی خط‌ها `[PASS]` باشند. اگر خطی `[FAIL]` شد، متن آن می‌گوید چه چیزی کم است؛ جدول عیب‌یابی را ببینید. خروجی را همراه با تکلیف برای مدرس بفرستید.
+Expected: every line is `[PASS]`. If a line says `[FAIL]`, its text tells you what is missing; look at the troubleshooting table. Send the output to the instructor together with your homework.
 
-## معیار پایان کار
+## Definition of Done
 
-- [ ] شاخه‌ی `feature/k8s` ساخته شد و با Pull Request وارد `main` شد
-- [ ] `make k8s-up` اجرا شد و `kubectl config current-context` برابر `kind-mlops` است
-- [ ] `alias k` را ساختید و می‌دانید چرا نباید بدون `--context` کار کرد
-- [ ] `make k8s-deploy` تمام شد و `k -n churn get pods` دو pod با `1/1` نشان می‌دهد
-- [ ] از لپ‌تاپ با port-forward روی ۸۰۰۲ جواب `/ready` و `/predict` را گرفتید (`churn_probability` برابر ۰٫۹۰۳۲)
-- [ ] یک pod را حذف کردید و دیدید خودش دوباره ساخته شد
-- [ ] image با tag ناموجود را گذاشتید، دو pod قدیمی همچنان سرویس دادند، و با `rollout undo` برگشتید
-- [ ] می‌توانید توضیح دهید چرا `rollout undo` تغییر ConfigMap را برنگرداند و راه درست چه بود
-- [ ] دیدید که با MLflow خاموش، pod جدید `0/1` ماند و کاربران همچنان جواب گرفتند
-- [ ] فرق readinessProbe و livenessProbe را می‌توانید با یک مثال بگویید
-- [ ] می‌توانید بگویید چرا این API به Secret نیاز ندارد
-- [ ] tag `v0.9.0` روی `main` است و push شده
-- [ ] `~/mlops-lab/scripts/verify.sh s11` همه‌ی بررسی‌ها را `PASS` داد
+- [ ] The branch `feature/k8s` was created and merged into `main` with a Pull Request
+- [ ] `make k8s-up` ran and `kubectl config current-context` is `kind-mlops`
+- [ ] You created `alias k` and you know why you should not work without `--context`
+- [ ] `make k8s-deploy` finished and `k -n churn get pods` shows two pods with `1/1`
+- [ ] From your laptop, through port-forward on 8002, you got the answers of `/ready` and `/predict` (`churn_probability` equal to 0.9032)
+- [ ] You deleted a pod and saw it recreated by itself
+- [ ] You set an image with a tag that does not exist, the two old pods kept serving, and you went back with `rollout undo`
+- [ ] You can explain why `rollout undo` did not revert the ConfigMap change and what the right way was
+- [ ] You saw that with MLflow off, the new pod stayed `0/1` and users still got answers
+- [ ] You can explain the difference between readinessProbe and livenessProbe with an example
+- [ ] You can say why this API does not need a Secret
+- [ ] The tag `v0.9.0` is on `main` and pushed
+- [ ] `~/mlops-lab/scripts/verify.sh s11` passed all checks with `PASS`
 
-## عیب‌یابی
+## Troubleshooting
 
-اصل کلی: وقتی چیزی درست نشد، **اول events را بخوانید**: `k -n churn get events --sort-by=.lastTimestamp`، بعد `k -n churn describe pod NAME`، بعد `k -n churn logs NAME`.
+General rule: when something does not work, **read the events first**: `k -n churn get events --sort-by=.lastTimestamp`, then `k -n churn describe pod NAME`, then `k -n churn logs NAME`.
 
-| نشانه | علت | راه‌حل |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| pod با وضعیت `ErrImagePull` یا `ImagePullBackOff` | tag در registry نیست (غلط تایپی یا هنوز `make push` نزده‌اید)، یا registry خاموش است | `k -n churn describe pod NAME` و بخش `Events`. بررسی کنید `docker ps --filter name=kind-registry` در حالت `Up` باشد، و `make push` را بزنید. در `deployment.yaml` نام و tag را با دقت مقایسه کنید (`localhost:5001/churn-api:0.7.0`) |
-| pod‌ها `0/1 Running` می‌مانند و events می‌گوید `Readiness probe failed: HTTP probe failed with statuscode: 503` | برنامه مدل را بار نکرده: MLflow خاموش است، یا node به شبکه‌ی `mlops-lab` وصل نیست | `curl -s http://localhost:5050/health` باید `OK` باشد. بعد `docker network connect mlops-lab mlops-control-plane` (اگر گفت قبلاً وصل است ایرادی ندارد). علت را در `k -n churn logs NAME` ببینید (`model_load_failed`). بعد pod‌های ناآماده را حذف کنید تا دوباره بسازند |
-| `CrashLoopBackOff` و در `describe` عبارت `OOMKilled` با `Exit Code: 137` | حافظه‌ی مصرفی از `limits.memory` بیشتر شد و kernel برنامه را کشت. سقف خیلی کوچک است | در `k -n churn describe pod NAME` بخش `Last State` را ببینید. در `deployment.yaml` مقدار limits را بالا ببرید (در کار عادی ما هر pod حدود 180Mi مصرف دارد، پس سقف باید مقداری بالاتر از آن باشد) و `apply` کنید. اگر با `set resources` خراب کردید: `k -n churn rollout undo deployment/churn-api` |
-| `curl: (7) Failed to connect to localhost port 8002` یا `connection refused` | port-forward اجرا نیست، یا قطع شده (pod که به آن وصل بود عوض شد) | در ترمینال ۲ `make k8s-forward` را دوباره بزنید. باید `Forwarding from 127.0.0.1:8002` ببینید |
-| `make k8s-forward`: `unable to listen on port 8002` / `address already in use` | برنامه‌ی دیگری (یا یک port-forward قدیمی) پورت ۸۰۰۲ را گرفته | آن را ببندید، یا پورت دیگر بدهید: `make k8s-forward FORWARD_PORT=8003` و در `curl` هم همان عدد را بنویسید |
-| `kubectl config current-context` چیزی غیر از `kind-mlops` نشان می‌دهد | context فعلی به cluster دیگری اشاره می‌کند (مثلاً کاری) | با `k` (که `--context kind-mlops` دارد) و با `make` ادامه دهید و **بدون context** به cluster دیگر دستور نزنید. برای تنظیم: `kubectl config use-context kind-mlops`. با `kubectl config get-contexts` همه‌ی context‌ها را ببینید |
-| `k: command not found` | alias در این ترمینال تعریف نشده | `alias k='kubectl --context kind-mlops'` را دوباره بزنید (برای هر ترمینال تازه) |
-| `kind: command not found` یا `kubectl: command not found` | ابزار نصب نیست | از بسته‌ی آفلاین دوره نصب کنید (`~/mlops-lab/scripts/install-from-bundle.sh`) یا از مدرس بپرسید؛ بعد `~/mlops-lab/s11/preflight.sh` را دوباره بزنید |
-| ساخت cluster شکست می‌خورد، یا `Waiting ≤ 2m0s for control-plane` تمام نمی‌شود | حافظه‌ی Docker کم است، یا Docker روشن نیست، یا یک cluster نیمه‌کاره مانده | حافظه‌ی Docker را به ۸ گیگابایت یا بیشتر برسانید. اگر نیمه‌کاره ساخته شده: `kind delete cluster --name mlops` و دوباره `make k8s-up` (فقط cluster خودتان با همین نام پاک می‌شود) |
-| `Error from server (NotFound): namespaces "churn" not found` | فایل‌ها را قبل از ساخت namespace اعمال کردید (`apply -f k8s/` تنها) | اول `k apply -f k8s/namespace.yaml` بعد `k apply -f k8s/`. یا ساده‌تر: `make k8s-deploy` که ترتیب را رعایت می‌کند |
-| `error: timed out waiting for the condition` در `rollout status` | rollout تا مهلت تمام نشد؛ خود این پیام علت نیست | همیشه events را بخوانید: `k -n churn get events --sort-by=.lastTimestamp` و `k -n churn get pods` |
-| `The connection to the server ... was refused` / `Unable to connect to the server` | cluster خاموش است (Docker ری‌استارت شده) یا context اشتباه است | `docker ps --filter name=mlops-control-plane` را ببینید. اگر نیست یا `Exited` است، `docker start mlops-control-plane` یا دوباره `make k8s-up` (از نام کامل container استفاده کنید) |
-| `make: *** No rule to make target 'k8s-up'` | Makefile جلسه‌ی ۱۰ هنوز جایگزین نشده | در گام ۱ `cp $K/Makefile .` را بزنید |
-| `make k8s-up`: `kind-up.sh: No such file or directory` | مخزن دوره به‌روز نیست | `git -C ~/mlops-lab pull` |
-| `Cannot connect to the Docker daemon` | Docker روشن نیست | macOS: Docker Desktop (یا `colima start`) را روشن کنید. Ubuntu و WSL: `sudo systemctl start docker` |
-| Windows: دستورها خطای عجیب می‌دهند | از PowerShell استفاده می‌کنید | همه‌ی دستورها را داخل WSL Ubuntu بزنید |
-| `verify.sh s11` در یکی از بررسی‌ها `FAIL` می‌دهد | cluster یا pod‌ها خاموش‌اند، یا commit یا tag کم است | متن همان خط را بخوانید؛ `k -n churn get pods` و `git describe --tags` را بررسی کنید و گام مربوط را کامل کنید |
-| tag `v0.9.0` روی commit قدیمی است (پیش از merge زده شده) | tag را پیش از `git switch main && git pull` ساخته‌اید | `git tag -d v0.9.0 && git push origin :refs/tags/v0.9.0`، بعد روی `main` به‌روز دوباره tag و push |
+| A pod with the status `ErrImagePull` or `ImagePullBackOff` | The tag is not in the registry (a typo, or you have not run `make push` yet), or the registry is off | Run `k -n churn describe pod NAME` and read the `Events` section. Check that `docker ps --filter name=kind-registry` shows `Up`, and run `make push`. In `deployment.yaml`, compare the name and tag carefully (`localhost:5001/churn-api:0.7.0`) |
+| Pods stay `0/1 Running` and the events say `Readiness probe failed: HTTP probe failed with statuscode: 503` | The app did not load the model: MLflow is off, or the node is not connected to the `mlops-lab` network | `curl -s http://localhost:5050/health` must print `OK`. Then run `docker network connect mlops-lab mlops-control-plane` (if it says it is already connected, that is fine). See the cause in `k -n churn logs NAME` (`model_load_failed`). Then delete the not-ready pods so they are recreated |
+| `CrashLoopBackOff` and `describe` shows `OOMKilled` with `Exit Code: 137` | Memory use went over `limits.memory` and the kernel killed the app. The ceiling is too small | In `k -n churn describe pod NAME` look at the `Last State` section. In `deployment.yaml` raise the limits value (in normal work each of our pods uses about 180Mi, so the ceiling must be somewhat above that) and run `apply`. If you broke it with `set resources`: `k -n churn rollout undo deployment/churn-api` |
+| `curl: (7) Failed to connect to localhost port 8002` or `connection refused` | port-forward is not running, or it dropped (the pod it was connected to was replaced) | In Terminal 2 run `make k8s-forward` again. You should see `Forwarding from 127.0.0.1:8002` |
+| `make k8s-forward`: `unable to listen on port 8002` / `address already in use` | Another program (or an old port-forward) is using port 8002 | Close it, or give another port: `make k8s-forward FORWARD_PORT=8003` and use the same number in `curl` |
+| `kubectl config current-context` shows something other than `kind-mlops` | The current context points to another cluster (for example a work one) | Continue with `k` (which has `--context kind-mlops`) and with `make`, and **never run commands on another cluster without a context**. To set it: `kubectl config use-context kind-mlops`. See all contexts with `kubectl config get-contexts` |
+| `k: command not found` | The alias is not defined in this terminal | Run `alias k='kubectl --context kind-mlops'` again (for every new terminal) |
+| `kind: command not found` or `kubectl: command not found` | The tool is not installed | Install it from the course offline bundle (`~/mlops-lab/scripts/install-from-bundle.sh`) or ask the instructor; then run `~/mlops-lab/s11/preflight.sh` again |
+| Cluster creation fails, or `Waiting ≤ 2m0s for control-plane` never finishes | Docker memory is low, or Docker is not running, or a half-built cluster was left behind | Raise Docker memory to 8 GB or more. If it was built halfway: `kind delete cluster --name mlops` and then `make k8s-up` again (this deletes only your own cluster with this name) |
+| `Error from server (NotFound): namespaces "churn" not found` | You applied the files before the namespace was created (`apply -f k8s/` alone) | First `k apply -f k8s/namespace.yaml` and then `k apply -f k8s/`. Or more simply: `make k8s-deploy`, which keeps the right order |
+| `error: timed out waiting for the condition` in `rollout status` | The rollout did not finish before the deadline; this message itself is not the cause | Always read the events: `k -n churn get events --sort-by=.lastTimestamp` and `k -n churn get pods` |
+| `The connection to the server ... was refused` / `Unable to connect to the server` | The cluster is off (Docker restarted) or the context is wrong | Look at `docker ps --filter name=mlops-control-plane`. If it is missing or `Exited`, run `docker start mlops-control-plane` or `make k8s-up` again (use the full container name) |
+| `make: *** No rule to make target 'k8s-up'` | The Session 10 Makefile has not been replaced yet | In Step 1 run `cp $K/Makefile .` |
+| `make k8s-up`: `kind-up.sh: No such file or directory` | The course repo is not up to date | `git -C ~/mlops-lab pull` |
+| `Cannot connect to the Docker daemon` | Docker is not running | macOS: start Docker Desktop (or `colima start`). Ubuntu and WSL: `sudo systemctl start docker` |
+| Windows: commands give strange errors | You are using PowerShell | Run every command inside WSL Ubuntu |
+| `verify.sh s11` gives `FAIL` on one of the checks | The cluster or pods are off, or a commit or tag is missing | Read the text of that line; check `k -n churn get pods` and `git describe --tags`, and complete the matching step |
+| The tag `v0.9.0` is on an old commit (it was created before the merge) | You created the tag before `git switch main && git pull` | `git tag -d v0.9.0 && git push origin :refs/tags/v0.9.0`, then on the updated `main` tag and push again |
 
-*<bdi dir="rtl">*cluster را نگه دارید.** در جلسه‌های ۱۲ و ۱۳ (ingress، Helm، مانیتورینگ) روی همین cluster کار می‌کنیم. فقط وقتی مدرس گفت (آخر دوره) cluster را پاک کنید:</bdi>
+**Keep the cluster.** In Sessions 12 and 13 (ingress, Helm, monitoring) we work on this same cluster. Delete the cluster only when the instructor says so (at the end of the course):
 
 ```text
 kind delete cluster --name mlops
 ```
 
-سرویس‌های آزمایشگاه (SeaweedFS، MLflow، registry محلی) را هم نگه دارید و `docker compose down -v` نزنید. تکلیف در [HOMEWORK.md](HOMEWORK.md) است.
-
-</div>
+Keep the lab services (SeaweedFS, MLflow, the local registry) too, and do not run `docker compose down -v`. The homework is in [HOMEWORK.md](HOMEWORK.md).

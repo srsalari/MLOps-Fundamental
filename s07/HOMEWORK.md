@@ -1,8 +1,6 @@
-<div dir="rtl">
+# Session 7 Homework
 
-# تکلیف جلسه‌ی ۷
-
-مهلت: پیش از شروع جلسه‌ی ۸. همه‌ی کارها روی یک شاخه‌ی تازه و با یک Pull Request وارد `main` شوند.
+Deadline: before Session 8 starts. Do all the work on a new branch and merge it into `main` with one Pull Request.
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/homework-7
@@ -12,52 +10,52 @@ cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/ho
 set -a; source .env; set +a
 ```
 
-سرور MLflow باید روشن باشد (`curl -s http://localhost:5050/health` جواب `OK` بدهد).
+The MLflow server must be running (`curl -s http://localhost:5050/health` must answer `OK`).
 
-## ۱. یک challenger از آزمایش خودتان
+## 1. A challenger from your own experiment
 
-پارامتری را که در تکلیف جلسه‌ی ۶ با آن سه run ساختید دوباره نگاه کنید (`make runs`). بهترین run خودتان را (به نظر خودتان، نه فقط با یک metric) ثبت کنید و دروازه را اجرا کنید:
+Look again at the parameter you used for the three runs in the Session 6 homework (`make runs`). Register your best run (best in your own judgment, not just by one metric) and run the gate:
 
 ```bash
-make register RUN=<شناسه>
+make register RUN=<run ID>
 ```
 
 ```bash
 make promote
 ```
 
-نتیجه هرچه بود (قبول یا رد) نگه دارید. اگر رد شد، champion را دستی عوض **نکنید**.
+Keep the result, whatever it was (pass or fail). If it fails, do **not** change the champion by hand.
 
-## ۲. یک قانون دروازه را بهتر کنید
+## 2. Improve a gate rule
 
-یکی از قانون‌های بخش `gate` در `params.yaml` را عوض کنید یا یک قانون تازه به تابع `gate` در `src/churn/registry.py` اضافه کنید (مثلاً قانونی برای `f1` در مقایسه با champion، یا اگر در تکلیف جلسه‌ی ۶ `precision`/`recall` را اضافه کردید، قانونی برای یکی از آن‌ها). شرط‌ها:
+Change one of the rules in the `gate` section of `params.yaml`, or add a new rule to the `gate` function in `src/churn/registry.py` (for example a rule for `f1` compared with the champion, or, if you added `precision`/`recall` in the Session 6 homework, a rule for one of them). Requirements:
 
-- برای قانون تازه یک آزمون در `tests/test_registry.py` بنویسید که یک حالت قبول و یک حالت رد را بسنجد.
-- <bdi dir="rtl">`ruff` و `pytest` سبز بمانند.</bdi>
+- For the new rule, write a test in `tests/test_registry.py` that checks one passing case and one failing case.
+- `ruff` and `pytest` must stay green.
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 ```
 
-در دو یا سه جمله بنویسید چرا این قانون لازم است و چه مدلی را بیرون نگه می‌دارد که قانون‌های فعلی نگه نمی‌داشتند.
+In two or three sentences, write why this rule is needed and which model it keeps out that the current rules would not.
 
-## ۳. یادداشت انتشار (Release Note)
+## 3. Release Note
 
-یک فایل `RELEASE_NOTES.md` در ریشه‌ی پروژه بسازید با یک بخش برای champion فعلی. دست‌کم این موارد را داشته باشد:
+Create a `RELEASE_NOTES.md` file in the project root with one section for the current champion. It must have at least these items:
 
-| مورد | از کجا پیدا کنید |
+| Item | Where to find it |
 | --- | --- |
-| نام و نسخه (مثل `churn` نسخه‌ی ۳) و aliasها | `make models` یا UI |
-| چه چیزی نسبت به champion قبلی عوض شد (پارامترها) | tagهای نسخه، صفحه‌ی run |
-| متریک‌ها و تغییرشان نسبت به champion قبلی | tagها |
-| داده (md5) و commit کد | Description نسخه، tag `data_md5` |
-| نتیجه‌ی دروازه و قانون‌هایی که بررسی شد | خروجی `make promote` |
-| محدودیت‌های شناخته‌شده (دست‌کم یکی) | نظر خودتان |
-| راه برگشت (rollback) اگر مشکلی پیش آمد | گام ۳ راهنمای آزمایشگاه |
+| Name and version (such as `churn` version 3) and the aliases | `make models` or the UI |
+| What changed compared with the previous champion (parameters) | The version tags, the run page |
+| The metrics and how they changed compared with the previous champion | The tags |
+| The data (md5) and the code commit | The version Description, the `data_md5` tag |
+| The gate result and the rules that were checked | The output of `make promote` |
+| Known limitations (at least one) | Your own opinion |
+| How to roll back if something goes wrong | Lab Step 3 |
 
-متن کوتاه‌شده‌ی همین یادداشت را در UI در **Description** همان نسخه (دکمه‌ی **Edit**) هم بنویسید.
+Also write a shortened version of this note in the **Description** of the same version in the UI (the **Edit** button).
 
-## ۴. commit و push
+## 4. Commit and push
 
 ```bash
 git add . && git commit -m "docs: release note and stricter evaluation gate"
@@ -67,23 +65,21 @@ git add . && git commit -m "docs: release note and stricter evaluation gate"
 git push -u origin feature/homework-7
 ```
 
-در Gitea Pull Request بسازید و Merge کنید، بعد:
+Create a Pull Request in Gitea and merge it, then:
 
 ```bash
 git switch main && git pull
 ```
 
-## برای مدرس بفرستید
+## Send to the instructor
 
-1. خروجی این دستور:
+1. The output of this command:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s07
 ```
 
-2. خروجی `make models`
-3. خروجی `make promote` بخش ۱
-4. متن `RELEASE_NOTES.md` و جمله‌های بخش ۲
-5. یک جمله: چرا سرویس جلسه‌ی ۸ مدل را با `models:/churn@champion` بار می‌کند و نه با شماره‌ی نسخه؟
-
-</div>
+2. The output of `make models`
+3. The output of `make promote` from part 1
+4. The text of `RELEASE_NOTES.md` and your sentences from part 2
+5. One sentence: why does the Session 8 service load the model with `models:/churn@champion` and not with a version number?

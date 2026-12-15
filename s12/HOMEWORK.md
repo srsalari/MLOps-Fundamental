@@ -1,14 +1,12 @@
-<div dir="rtl">
+# Session 12 Homework
 
-# تکلیف جلسه‌ی ۱۲
-
-مهلت: پیش از شروع جلسه‌ی ۱۳. همه‌ی کارها روی یک شاخه‌ی تازه و با یک Pull Request وارد `main` شوند. بخش ۱ اختیاری است، ولی بخش‌های ۲ و ۳ لازم‌اند.
+Deadline: before Session 13 starts. All the work goes into `main` through one Pull Request on a new branch. Part 1 is optional, but parts 2 and 3 are required.
 
 ```bash
 cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/homework-12
 ```
 
-<bdi dir="rtl">cluster باید روشن باشد و Traefik و release با نام `churn-api` در namespace با نام `churn` کار کنند (`make helm-status`). در هر ترمینال تازه alias‌ها را دوباره بزنید و context را بررسی کنید (هرگز بدون `--context kind-mlops` یا `--kube-context kind-mlops` به cluster دستور نزنید):</bdi>
+The cluster must be running, and Traefik and the release named `churn-api` in the namespace named `churn` must work (`make helm-status`). In every new terminal, run the aliases again and check the context (never send commands to the cluster without `--context kind-mlops` or `--kube-context kind-mlops`):
 
 ```bash
 alias k='kubectl --context kind-mlops'
@@ -22,117 +20,115 @@ alias h='helm --kube-context kind-mlops'
 kubectl config current-context
 ```
 
-<bdi dir="rtl">MLflow هم باید روشن باشد. اگر release خراب شد، `h history churn-api -n churn` و `h rollback churn-api REV -n churn` راه برگشت‌اند.</bdi>
+MLflow must be running too. If the release breaks, `h history churn-api -n churn` and `h rollback churn-api REV -n churn` are the ways back.
 
-قاعده‌ی کلی تکلیف: هر تغییر را **در فایل‌های `chart/` بنویسید و با `helm upgrade` (یا `make helm-deploy`) اعمال کنید**، نه با `kubectl edit` یا `kubectl set`، تا Git و Helm هر دو منبع حقیقت بمانند. هر عددی که می‌گویید باید با خروجی یک دستور واقعی ثابت شود.
+General rule of the homework: **write every change in the `chart/` files and apply it with `helm upgrade` (or `make helm-deploy`)**, not with `kubectl edit` or `kubectl set`, so Git and Helm both stay the source of truth. Every number you state must be proven by the output of a real command.
 
-## ۱. اختیاری: Ingress دوم
+## 1. Optional: a second Ingress
 
-یکی از این دو را انتخاب کنید:
+Choose one of these two:
 
-- برای محیط prod یک host دوم به Ingress اضافه کنید (مثلاً `api.prod.churn.localhost` علاوه بر `prod.churn.localhost`) و هر دو را با `curl` امتحان کنید. این یعنی `ingress.host` باید به فهرستی از host‌ها تبدیل شود؛ چه چیزی در template تغییر می‌کند (راهنما: `range`)؟
-- با دستور `h template` ثابت کنید که با `ingress.enabled=false` هیچ شیء `Ingress` ساخته نمی‌شود، و این را برای یک release آزمایشی در namespace دیگری اجرا کنید.
+- Add a second host to the Ingress for the prod environment (for example `api.prod.churn.localhost` in addition to `prod.churn.localhost`) and try both with `curl`. This means `ingress.host` must become a list of hosts; what changes in the template (hint: `range`)?
+- With the `h template` command, prove that with `ingress.enabled=false` no `Ingress` object is created, and run this for a test release in another namespace.
 
-برای هر کدام بنویسید: چه فایلی را عوض کردید، دستورها، و چه دیدید.
+For each one write: which file you changed, the commands, and what you saw.
 
-## ۲. یک مقدار قابل‌تنظیم به chart اضافه کنید و مستندش کنید (لازم)
+## 2. Add a configurable value to the chart and document it (required)
 
-هدف: همان کاری که یک مهندس پلتفرم روزانه می‌کند: یک رفتار سخت‌کد‌شده را به **مقدار قابل‌تنظیم** تبدیل می‌کند، برای هر محیط تنظیمش می‌کند و برای هم‌تیمی‌ها می‌نویسد.
+Goal: do what a platform engineer does every day: turn a hard-coded behavior into a **configurable value**, set it for each environment, and write it down for teammates.
 
-### الف) انتخاب مقدار
+### a) Choosing the value
 
-یک مقدار انتخاب کنید که **در chart فعلی ثابت است** و تغییرش معنی دارد. چند پیشنهاد (یکی را انتخاب کنید یا مورد دیگری با تأیید مدرس):
+Choose a value that is **fixed in the current chart** and for which a change makes sense. A few suggestions (choose one, or another item with the instructor's approval):
 
-- زمان‌بندی probe‌ها (مثلاً `readinessProbe.initialDelaySeconds` یا `periodSeconds`)
-- <bdi dir="rtl">`strategy.maxSurge` و `maxUnavailable`</bdi>
-- <bdi dir="rtl">annotation‌های Ingress (`ingress.annotations`) یا label‌های اضافه روی همه‌ی شیء‌ها</bdi>
-- <bdi dir="rtl">`nodeSelector` یا `terminationGracePeriodSeconds` pod</bdi>
-- فعال یا غیرفعال بودن یک بخش (مثل `ingress.enabled`، که الان هست؛ یک شیء دیگر مثل یک `PodDisruptionBudget` ساده)
+- The timing of the probes (for example `readinessProbe.initialDelaySeconds` or `periodSeconds`)
+- `strategy.maxSurge` and `maxUnavailable`
+- The Ingress annotations (`ingress.annotations`) or extra labels on all objects
+- `nodeSelector` or the pod's `terminationGracePeriodSeconds`
+- Turning a part on or off (like `ingress.enabled`, which already exists; another object such as a simple `PodDisruptionBudget`)
 
-قاعده‌ها:
+Rules:
 
-- مقدار باید نام روشن داشته باشد و در `values.yaml` یک **مقدار پیش‌فرض** و یک **کامنت** (انگلیسی، یک خط) بگیرد.
-- پیش‌فرض باید همان رفتار قبلی را بدهد: با `values.yaml` تنها، خروجی `helm template` نسبت به قبل از تغییر **نباید فرق کند** (جز آنچه خودتان خواسته‌اید). این را با یک دستور ثابت کنید.
-- مقدار باید در `values-dev.yaml` یا `values-prod.yaml` (یا هر دو) **متفاوت** تنظیم شود، با دلیل.
+- The value must have a clear name and get a **default value** and a **comment** (in English, one line) in `values.yaml`.
+- The default must give the same behavior as before: with `values.yaml` alone, the `helm template` output **must not differ** from before the change (except for what you intended). Prove this with a command.
+- The value must be set **differently** in `values-dev.yaml` or `values-prod.yaml` (or both), with a reason.
 
-### ب) کار با chart
+### b) Working with the chart
 
-۱. مقدار را در `values.yaml` اضافه کنید و در template مناسب (`templates/...`) استفاده کنید. اگر `Chart.yaml` تغییر لازم دارد (مثلاً شماره‌ی `version` chart)، با دلیل تغییر دهید.
+1. Add the value to `values.yaml` and use it in the right template (`templates/...`). If `Chart.yaml` needs a change (for example the chart `version` number), change it and give the reason.
 
-۲. <bdi dir="rtl">`make helm-lint` را برای dev و prod اجرا کنید (`make helm-lint STAGE=prod`).</bdi>
+2. Run `make helm-lint` for dev and prod (`make helm-lint STAGE=prod`).
 
-۳. فرق خروجی را با `helm template` ثابت کنید. دو خروجی بگیرید (پیش از تغییر با `git stash` یا از commit قبلی، و بعد از تغییر) و با `diff` مقایسه کنید. دستورها و فقط خطوطی که فرق دارند را بنویسید.
+3. Prove the difference in output with `helm template`. Take two outputs (before the change, using `git stash` or the previous commit, and after the change) and compare them with `diff`. Write the commands and only the lines that differ.
 
-۴. <bdi dir="rtl">release dev را با `helm upgrade` به‌روز کنید و در **cluster** ثابت کنید که مقدار اعمال شده است. با دستوری مثل `k ... get ... -o jsonpath=...` یا `k describe`، مقدار را از خود شیء بخوانید (نه از فایل).</bdi>
+4. Update the dev release with `helm upgrade` and prove in the **cluster** that the value was applied. With a command like `k ... get ... -o jsonpath=...` or `k describe`, read the value from the object itself (not from the file).
 
-۵. مقدار را به شکل `--set` هم یک بار عوض کنید، `h history` و `h get values` را ببینید، و با `h rollback` به revision قبل برگردید. بنویسید `h get values churn-api -n churn` قبل و بعد از rollback چه نشان داد و چرا.
+5. Change the value once with `--set` as well, look at `h history` and `h get values`, and go back to the previous revision with `h rollback`. Write what `h get values churn-api -n churn` showed before and after the rollback, and why.
 
-### ج) مستندسازی
+### c) Documentation
 
-فایلی به نام `chart/churn-api/README.md` بسازید (یا اگر خواستید، `chart/README.md`). باید این‌ها را داشته باشد:
+Create a file named `chart/churn-api/README.md` (or, if you prefer, `chart/README.md`). It must have:
 
-- یک جدول از **همه‌ی** مقدارهای chart (نه فقط مقدار شما): نام، پیش‌فرض، معنی، مثال. مقدار تازه‌ی شما در آن باشد.
-- دو دستور نمونه: نصب dev و نصب prod با `make` یا `helm`.
-- یک بخش «چگونه تغییر امن بدهیم»: از `helm lint`، `helm template` و `helm upgrade --wait` چه ترتیبی را پیشنهاد می‌کنید و چرا.
+- A table of **all** the values of the chart (not only yours): name, default, meaning, example. Your new value must be in it.
+- Two example commands: installing dev and installing prod, with `make` or `helm`.
+- A section "How to make a safe change": in what order would you use `helm lint`, `helm template` and `helm upgrade --wait`, and why.
 
-این فایل را برای کسی بنویسید که chart را ندیده است و فقط با آن فایل باید بتواند یک release بسازد.
+Write this file for someone who has never seen the chart and must be able to create a release using only that file.
 
-## ۳. دو پاراگراف (لازم)
+## 3. Two paragraphs (required)
 
-متن باید از خودتان باشد.
+The text must be your own.
 
-**پاراگراف اول** (چهار تا شش جمله): فرق `kubectl apply -f k8s/` با `helm install` را با یک مثال از همین جلسه بنویسید. چه چیزی را Helm برای شما نگه می‌دارد که kubectl نگه نمی‌داشت؟ چرا `helm install` روی شیء‌هایی که kubectl ساخته بود خطا داد؟
+**First paragraph** (four to six sentences): write the difference between `kubectl apply -f k8s/` and `helm install`, with an example from this session. What does Helm keep for you that kubectl did not? Why did `helm install` give an error on objects that kubectl had created?
 
-**پاراگراف دوم** (چهار تا شش جمله): در release prod مدل را به یک نسخه‌ی ثابت (`models:/churn/2`) وصل کردیم، ولی در dev به `@champion`. دلیل این تصمیم را توضیح دهید و بنویسید در چه حالتی هر کدام برای تیم مناسب‌تر است. بعد بنویسید اگر فردا `@champion` به نسخه‌ی ۳ برود، در هر یک از دو محیط چه اتفاقی می‌افتد و چه کاری لازم است.
+**Second paragraph** (four to six sentences): in the prod release we pinned the model to a fixed version (`models:/churn/2`), but in dev to `@champion`. Explain the reason for this decision and write in which situation each one suits the team better. Then write what happens in each of the two environments if tomorrow `@champion` moves to version 3, and what work is needed.
 
-## ۴. commit و push
+## 4. Commit and push
 
 ```bash
 git add chart && git commit -m "feat: add a configurable chart value and document the chart (homework 12)"
 ```
 
-اگر یادداشت‌هایتان را در فایلی مثل `NOTES-S12.md` نوشتید، نام آن را هم به `git add` اضافه کنید.
+If you wrote your notes in a file such as `NOTES-S12.md`, add its name to `git add` too.
 
 ```bash
 git push -u origin feature/homework-12
 ```
 
-در Gitea Pull Request بسازید و Merge کنید، بعد:
+Create a Pull Request in Gitea and merge it, then:
 
 ```bash
 git switch main && git pull
 ```
 
-<bdi dir="rtl">release را با نسخه‌ی merge‌شده یک بار دیگر اعمال کنید تا cluster و Git یکی باشند:</bdi>
+Apply the release once more with the merged version so the cluster and Git match:
 
 ```bash
 make helm-deploy
 ```
 
-## برای مدرس بفرستید
+## Send to the instructor
 
-1. خروجی این دستور:
+1. The output of this command:
 
 ```bash
 ~/mlops-lab/scripts/verify.sh s12
 ```
 
-2. نام مقدار انتخابی، دلیل انتخاب، و diff فایل‌های `chart/` (خروجی `git diff main~1 -- chart` یا لینک PR)
-3. خروجی `diff` بین دو `helm template` (پیش از تغییر و بعد از آن) و دستور و خروجی خواندن مقدار از cluster
-4. خروجی `h history churn-api -n churn` و `h get values churn-api -n churn` پس از آزمایش `--set` و rollback، با توضیح
-5. فایل `chart/churn-api/README.md`
-6. دو پاراگراف بخش ۳
-7. اگر بخش ۱ را انجام دادید: توضیح و خروجی‌ها
+2. The name of the value you chose, the reason for the choice, and the diff of the `chart/` files (the output of `git diff main~1 -- chart` or the PR link)
+3. The output of `diff` between the two `helm template` runs (before and after the change) and the command and output that read the value from the cluster
+4. The output of `h history churn-api -n churn` and `h get values churn-api -n churn` after the `--set` and rollback experiment, with an explanation
+5. The file `chart/churn-api/README.md`
+6. The two paragraphs of part 3
+7. If you did part 1: the explanation and the outputs
 
-## راهنمای نمره‌دهی
+## Grading guide
 
-| بخش | چه چیزی دیده می‌شود |
+| Part | What is looked for |
 | --- | --- |
-| ۲ الف (لازم) | مقدار با نام روشن، پیش‌فرض و کامنت در `values.yaml`؛ پیش‌فرض رفتار قبلی را عوض نمی‌کند (با diff ثابت شده)؛ در dev یا prod با دلیل متفاوت تنظیم شده |
-| ۲ ب (لازم) | `helm lint` سبز برای dev و prod؛ diff پیش و پس از تغییر؛ مقدار از خود cluster خوانده شده؛ آزمایش `--set` و rollback با توضیح درست از `get values` |
-| ۲ ج (لازم) | README در `chart/`: جدول کامل مقدارها (نه فقط مقدار تازه)، دو دستور نمونه، و بخش تغییر امن؛ برای کسی که chart را ندیده قابل استفاده است |
-| ۳ (لازم) | هر دو پاراگراف پاسخ داده شده؛ فرق kubectl و Helm با مثال؛ تحلیل `@champion` در برابر نسخه‌ی ثابت درست است؛ متن شخصی و غیرکپی |
-| ۱ (اختیاری) | تغییر در فایل (نه دستی)، دستور و نتیجه‌ی دیده‌شده |
-| کلی | `verify.sh s12` سبز؛ PR وارد `main` شده؛ release در پایان `deployed` و سالم است؛ هیچ راز یا کلیدی در commit نیست؛ هیچ دستور kubectl یا helm بدون context کار نشده |
-
-</div>
+| 2a (required) | A value with a clear name, a default and a comment in `values.yaml`; the default does not change the old behavior (proven with a diff); set differently in dev or prod with a reason |
+| 2b (required) | `helm lint` green for dev and prod; a diff before and after the change; the value read from the cluster itself; the `--set` and rollback experiment with a correct explanation of `get values` |
+| 2c (required) | A README in `chart/`: a complete table of the values (not only the new one), two example commands, and a safe-change section; usable by someone who has not seen the chart |
+| 3 (required) | Both paragraphs answered; the difference between kubectl and Helm with an example; a correct analysis of `@champion` versus a fixed version; personal text, not copied |
+| 1 (optional) | A change in the file (not by hand), the command and the observed result |
+| Overall | `verify.sh s12` green; the PR merged into `main`; the release `deployed` and healthy at the end; no secret or key in a commit; no kubectl or helm command run without a context |

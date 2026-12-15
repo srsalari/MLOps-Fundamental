@@ -1,20 +1,18 @@
-<div dir="rtl">
+# Kubernetes Configuration Guide
 
-# راهنمای تنظیمات Kubernetes
+This folder has three configuration files for Sessions 11 to 13: the small **kind** cluster, the ingress controller **Traefik**, and the **Prometheus and Grafana** monitoring stack. Each line is also explained in comments inside the files themselves.
 
-این پوشه سه فایل تنظیمات برای جلسه‌های ۱۱ تا ۱۳ دارد: خوشه‌ی کوچک **kind**، ingress controller به نام **Traefik** و پشته‌ی مانیتورینگ **Prometheus و Grafana**. توضیح انگلیسی هر خط داخل خود فایل‌ها هم هست.
-
-| فایل | کار آن | جلسه |
+| File | Purpose | Session |
 | --- | --- | --- |
-| `kind-config.yaml` | ساخت خوشه‌ی تک‌گره‌ای و باز کردن پورت‌ها روی لپ‌تاپ | ۱۱ |
-| `traefik-values.yaml` | تنظیم Helm برای Traefik | ۱۲ |
-| `monitoring-values.yaml` | تنظیم Helm برای kube-prometheus-stack | ۱۳ |
+| `kind-config.yaml` | Creates a single-node cluster and opens ports on the laptop | 11 |
+| `traefik-values.yaml` | Helm settings for Traefik | 12 |
+| `monitoring-values.yaml` | Helm settings for kube-prometheus-stack | 13 |
 
-نکته: فایل‌های `*-values.yaml` برای **Helm** هستند (مقدارهایی که chart را تنظیم می‌کنند)، ولی `kind-config.yaml` را به `kind` می‌دهیم. خوشه را معمولاً با اسکریپت `scripts/kind-up.sh` می‌سازید که نسخه‌ی image گره را از `versions.env` می‌خواند.
+Note: the `*-values.yaml` files are for **Helm** (values that configure a chart), but we give `kind-config.yaml` to `kind`. You usually create the cluster with the `scripts/kind-up.sh` script, which reads the node image version from `versions.env`.
 
-## فایل `kind-config.yaml` (جلسه‌ی ۱۱)
+## The `kind-config.yaml` file (Session 11)
 
-ابزار kind هر گره‌ی Kubernetes را داخل یک container Docker اجرا می‌کند. برای لپ‌تاپ ۱۶ گیگ یک گره کافی است.
+The kind tool runs each Kubernetes node inside a Docker container. For a 16 GB laptop one node is enough.
 
 ```yaml
 kind: Cluster
@@ -26,9 +24,9 @@ nodes:
       ingress-ready: "true"
 ```
 
-- مقدار `name: mlops` نام خوشه است؛ context دستور kubectl می‌شود `kind-mlops`.
-- یک گره با نقش `control-plane` هم مدیر و هم کارگر است.
-- برچسب `ingress-ready: "true"` را Traefik در `nodeSelector` خود می‌خواهد تا روی همین گره اجرا شود.
+- The value `name: mlops` is the cluster name; the kubectl context becomes `kind-mlops`.
+- A single node with the `control-plane` role is both manager and worker.
+- Traefik asks for the label `ingress-ready: "true"` in its `nodeSelector` so that it runs on this node.
 
 ```yaml
 extraPortMappings:
@@ -40,11 +38,11 @@ extraPortMappings:
     listenAddress: "127.0.0.1"
 ```
 
-گره خودش یک container است، پس برای دسترسی از لپ‌تاپ باید پورت‌ها را منتشر کنیم. پورت‌های NodePort به نام `30080` و `30443` که Traefik می‌گیرد، روی پورت‌های `8080` و `8443` لپ‌تاپ دیده می‌شوند. مقدار `listenAddress` هم فقط به همین لپ‌تاپ اجازه‌ی اتصال می‌دهد. بنابراین سرویس‌های شما در مرورگر از نشانی `http://localhost:8080` در دسترس‌اند.
+The node is itself a container, so to reach it from the laptop we must publish ports. The NodePort ports `30080` and `30443`, which Traefik takes, appear on ports `8080` and `8443` of the laptop. The `listenAddress` value allows connections only from this laptop. So your services are reachable in the browser at `http://localhost:8080`.
 
-## فایل `traefik-values.yaml` (جلسه‌ی ۱۲)
+## The `traefik-values.yaml` file (Session 12)
 
-سرویس Traefik درخواست‌های ورودی را بر اساس اشیای Ingress به سرویس‌های درون خوشه می‌رساند. این جایگزین ingress-nginx است که دیگر نگهداری نمی‌شود.
+Traefik forwards incoming requests to the services inside the cluster, based on Ingress objects. It replaces ingress-nginx, which is no longer maintained.
 
 ```yaml
 deployment:
@@ -58,9 +56,9 @@ ports:
     nodePort: 30443
 ```
 
-- مقدار `replicas: 1` یعنی یک نسخه برای آزمایشگاه کافی است.
-- مقدار `type: NodePort` لازم است چون kind load balancer ابری ندارد؛ پورت ثابت روی گره باز می‌شود.
-- مقدارهای `30080` (HTTP) و `30443` (HTTPS) دقیقاً همان‌هایی هستند که `kind-config.yaml` به لپ‌تاپ وصل کرده است. اگر یکی را عوض کنید باید دیگری را هم عوض کنید.
+- The value `replicas: 1` means one copy is enough for the lab.
+- The value `type: NodePort` is needed because kind has no cloud load balancer; a fixed port is opened on the node.
+- The values `30080` (HTTP) and `30443` (HTTPS) are exactly the ones that `kind-config.yaml` connects to the laptop. If you change one, you must change the other too.
 
 ```yaml
 ingressClass:
@@ -75,17 +73,17 @@ nodeSelector:
   ingress-ready: "true"
 ```
 
-- گزینه‌ی `isDefaultClass: true` یعنی Ingressهایی که کلاس نمی‌نویسند هم به Traefik می‌رسند.
-- گزینه‌ی `kubernetesIngress` اشیای معمولی Ingress را می‌خواند.
-- گزینه‌ی `kubernetesGateway` که خاموش است، یعنی Gateway API فقط به‌عنوان پیش‌نمایش در کلاس دیده می‌شود.
-- بخش `nodeSelector` با برچسب گره‌ی kind هماهنگ است.
-- بخش `resources` مصرف حافظه را کوچک نگه می‌دارد (حداکثر ۲۵۶ مگابایت).
+- The option `isDefaultClass: true` means Ingresses that do not specify a class also go to Traefik.
+- The option `kubernetesIngress` reads normal Ingress objects.
+- The option `kubernetesGateway`, which is switched off, means the Gateway API is only seen in class as a preview.
+- The `nodeSelector` section matches the label of the kind node.
+- The `resources` section keeps memory use small (at most 256 MB).
 
-## فایل `monitoring-values.yaml` (جلسه‌ی ۱۳)
+## The `monitoring-values.yaml` file (Session 13)
 
-این فایل chart به نام kube-prometheus-stack را سبک می‌کند تا کل مانیتورینگ حدود ۱ گیگابایت RAM بخورد.
+This file slims down the chart named kube-prometheus-stack so that the whole monitoring stack uses about 1 GB of RAM.
 
-> **توجه:** آزمایشگاه جلسه‌ی ۱۳ از این فایل استفاده **نمی‌کند**. آنجا Prometheus و Grafana با Docker Compose (پوشه‌ی `monitoring/` در `s13/`) کنار API اجرا می‌شوند، چون سبک‌تر است (حدود ۰٫۴ تا ۰٫۸ گیگابایت و نیازی به cluster ندارد). این فایل برای کسانی است که بخواهند همان کار را روی Kubernetes با `scripts/kind-up.sh --monitoring` تجربه کنند؛ در کلاس تست نشده است.
+> **Note:** The Session 13 lab does **not** use this file. There, Prometheus and Grafana run with Docker Compose (the `monitoring/` folder in `s13/`) next to the API, because it is lighter (about 0.4 to 0.8 GB and no cluster needed). This file is for those who want to try the same thing on Kubernetes with `scripts/kind-up.sh --monitoring`; it has not been tested in class.
 
 ```yaml
 alertmanager:
@@ -100,7 +98,7 @@ kubeControllerManager: {enabled: false}
 kubeProxy: {enabled: false}
 ```
 
-بخش‌هایی که در این دوره لازم نیستند خاموش شده‌اند: Alertmanager، node-exporter، قانون‌های هشدار پیش‌فرض و مانیتور اجزای control plane که در kind به روش معمول قابل خواندن نیستند.
+The parts that are not needed in this course are switched off: Alertmanager, node-exporter, the default alert rules, and the monitors of control plane components, which cannot be read in the usual way in kind.
 
 ```yaml
 prometheus:
@@ -112,9 +110,9 @@ prometheus:
     ruleSelectorNilUsesHelmValues: false
 ```
 
-- مقدار `retention: 2d` متریک‌ها را فقط دو روز نگه می‌دارد.
-- مقدار `scrapeInterval: 15s` یعنی Prometheus هر ۱۵ ثانیه متریک‌ها را می‌خواند.
-- سه گزینه‌ی `...SelectorNilUsesHelmValues: false` باعث می‌شوند ServiceMonitor و PodMonitor و قانون‌هایی که دانشجوها در هر namespace می‌سازند، بدون برچسب خاص دیده شوند. اگر این‌ها نبود، مانیتور سرویس استنتاج شما نادیده گرفته می‌شد.
+- The value `retention: 2d` keeps metrics for only two days.
+- The value `scrapeInterval: 15s` means Prometheus reads the metrics every 15 seconds.
+- The three `...SelectorNilUsesHelmValues: false` options make the ServiceMonitors, PodMonitors and rules that students create in any namespace visible without a special label. Without them, the monitor of your inference service would be ignored.
 
 ```yaml
 grafana:
@@ -126,16 +124,15 @@ grafana:
       searchNamespace: ALL
 ```
 
-- رمز `adminPassword` فقط برای آزمایشگاه است و در محیط واقعی نباید استفاده شود.
-- گزینه‌ی `defaultDashboardsEnabled: false` داشبوردهای آماده را خاموش می‌کند؛ دانشجوها داشبورد خودشان را می‌سازند.
-- مولفه‌ی sidecar داشبوردها را از ConfigMapهای دارای برچسب `grafana_dashboard=1` در همه‌ی namespaceها (`ALL`) می‌خواند.
+- The `adminPassword` password is for the lab only and must not be used in a real environment.
+- The option `defaultDashboardsEnabled: false` switches off the ready-made dashboards; students build their own dashboard.
+- The sidecar component reads dashboards from ConfigMaps that have the label `grafana_dashboard=1` in all namespaces (`ALL`).
 
-بخش‌های `resources` در هر جزء (prometheusOperator، prometheus، grafana و kube-state-metrics) مقدار `requests` و `limits` حافظه را کوچک نگه می‌دارند تا همه با هم روی لپ‌تاپ جا شوند.
+The `resources` sections in each component (prometheusOperator, prometheus, grafana and kube-state-metrics) keep the memory `requests` and `limits` small so that everything fits on the laptop together.
 
-## پرسش‌هایی برای فکر کردن
+## Questions to think about
 
-۱. چرا پورت `30080` در دو فایل `kind-config.yaml` و `traefik-values.yaml` آمده است؟
-۲. اگر `serviceMonitorSelectorNilUsesHelmValues` را `true` کنیم، چه اتفاقی برای مانیتور سرویس شما می‌افتد؟
-۳. چرا در kind به `type: NodePort` نیاز داریم و `LoadBalancer` کار نمی‌کند؟
+1. Why does port `30080` appear in both `kind-config.yaml` and `traefik-values.yaml`?
+2. If we set `serviceMonitorSelectorNilUsesHelmValues` to `true`, what happens to the monitor of your service?
+3. Why do we need `type: NodePort` in kind, and why does `LoadBalancer` not work?
 
-</div>
