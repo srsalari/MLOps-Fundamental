@@ -4,6 +4,8 @@
 
 # <bdi dir="rtl">MLOps Fundamentals On-Prem — مخزن دانشجو</bdi>
 
+این نسخه‌ی فارسی دوره است (شاخه‌ی `persian`). نسخه‌ی انگلیسی روی شاخه‌ی `main` است.
+
 فایل‌های آزمایشگاه و منابع دوره‌ی **MLOps Fundamentals On-Prem** (۱۴ جلسه‌ی ۳ ساعته) — Anisa / Iran Linux House
 
 مدرس: سعیدرضا سالاری
@@ -13,7 +15,7 @@
 بار اول:
 
 ```bash
-git clone https://github.com/srsalari/MLOps-Fundamental.git ~/mlops-lab
+git clone -b persian https://github.com/srsalari/MLOps-Fundamental.git ~/mlops-lab
 ```
 
 قبل از هر جلسه:

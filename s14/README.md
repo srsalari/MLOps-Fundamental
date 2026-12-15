@@ -482,12 +482,14 @@ TAG=1.0.0 ~/mlops-lab/scripts/verify.sh s14
 | `git clone` خطای `Could not resolve host` یا `Connection refused` | Gitea خاموش است | `cd ~/mlops-lab/compose && docker compose up -d gitea` |
 | `dvc pull`: `403` یا `Unable to locate credentials` | `.dvc/config.local` نیست (هیچ‌وقت در clone نمی‌آید) | `set -a; source .env; set +a`، بعد دو دستور `dvc remote modify --local` گام ۱ |
 | `dvc pull`: `Could not connect to the endpoint URL` | SeaweedFS خاموش است یا پورت `8333` را برنامه‌ی دیگری دارد | `docker compose ps` در `~/mlops-lab/compose`؛ `docker compose up -d seaweedfs` |
+| `dvc pull`: `Missing cache files` و `Checkout failed for following targets: models/model.joblib` | در پروژه‌ی اصلی `dvc repro` زده و `dvc.lock` را commit کرده‌اید ولی `dvc push` نزده‌اید؛ مدل فقط روی لپ‌تاپ است | در `~/work/churn-mlops`: `set -a; source .env; set +a` و `uv run dvc push`؛ بعد در `~/work/churn-clean` دوباره `uv run dvc pull` |
 | `uv sync` کند است یا `error sending request` | PyPI در دسترس نیست | اینترنت یا mirror مدرس (`UV_DEFAULT_INDEX`) |
 | `dvc repro` می‌گوید `up to date` و run تازه‌ای در MLflow نیست | رفتار درست DVC بعد از `dvc pull` | `uv run dvc repro --force` |
 | `dvc repro --force`: `MLflow server not reachable` | MLflow خاموش است یا `.env` را `source` نکرده‌اید | `set -a; source .env; set +a`؛ `curl http://localhost:5050/health` |
 | `make image`: `failed to resolve source metadata for docker.io/docker/dockerfile:1` | خط اول Dockerfile از Docker Hub می‌پرسد و اینترنت قطع است | خط `# syntax=docker/dockerfile:1` را پاک و commit کنید (جلسه‌ی ۱۳) |
 | `make scan` قرمز با یک شناسه‌ی `CVE` | کتابخانه‌ی قدیمی مانده است؛ ستون `Fixed Version` راه‌حل را نشان می‌دهد | ستون `Library` و `Fixed Version` را بخوانید؛ `uv lock --upgrade-package NAME` و سپس commit. مرحله‌ی scan را حذف نکنید |
 | `make scan`: `unable to initialize the DB` یا `--skip-db-update ... no such file` | پایگاه Trivy در `~/.cache/trivy` نیست | `~/mlops-lab/scripts/install-from-bundle.sh` یا از مدرس بپرسید |
+| `make scan` روی macOS: `--skip-db-update cannot be specified on the first run` | Trivy در مک پایگاه را در `~/Library/Caches/trivy` نگه می‌دارد، ولی Makefile آن را در `~/.cache/trivy` می‌خواهد | یک بار: `ln -s ~/Library/Caches/trivy ~/.cache/trivy` و دوباره `make scan` |
 | `docker run`: `Conflict. The container name "/churn-clean-api" is already in use` | اجرای قبلی هنوز هست | `docker rm -f churn-clean-api` |
 | `curl localhost:8011/ready` برابر `503` | `@champion` نیست یا MLflow خاموش بود | `make models`؛ MLflow را بالا بیاورید و container را با `docker rm -f` پاک و دوباره اجرا کنید |
 | `helm-deploy`: `no matches for kind` یا `Kubernetes cluster unreachable` | cluster خاموش است | `docker start kind-registry mlops-control-plane`؛ `kubectl --context kind-mlops get nodes` |

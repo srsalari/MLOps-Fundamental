@@ -77,7 +77,7 @@ preflight_begin() {
     fi
     info "last update: $(git -C "$LAB" log -1 --format='%cd' --date=short 2>/dev/null) — run  git -C $LAB pull  before class"
   else
-    warn "the course repo is not a Git clone" "git clone https://github.com/srsalari/MLOps-Fundamental.git ~/mlops-lab"
+    warn "the course repo is not a Git clone" "git clone -b persian https://github.com/srsalari/MLOps-Fundamental.git ~/mlops-lab"
   fi
 }
 

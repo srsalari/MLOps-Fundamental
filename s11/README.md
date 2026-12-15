@@ -71,7 +71,7 @@ kubectl config current-context
 
 ### <bdi dir="rtl">Secret در یک نگاه (فقط مفهوم)</bdi>
 
-*<bdi dir="rtl">*Secret** شبیه ConfigMap است، ولی برای اطلاعات محرمانه مثل رمز پایگاه داده. Pod آن را مثل ConfigMap به‌صورت متغیر محیطی دریافت می‌کند. دو نکته‌ی مهم:</bdi>
+<bdi dir="rtl">**Secret** شبیه ConfigMap است، ولی برای اطلاعات محرمانه مثل رمز پایگاه داده. Pod آن را مثل ConfigMap به‌صورت متغیر محیطی دریافت می‌کند. دو نکته‌ی مهم:</bdi>
 
 - مقدار در Secret فقط به شکل base64 ذخیره می‌شود. base64 **رمزنگاری نیست** و هر کس بتواند Secret را بخواند، مقدار را می‌خواند. محافظت واقعی با کنترل دسترسی (RBAC) و ابزارهای مدیریت راز است.
 - فایل YAML حاوی راز را هرگز وارد Git نکنید.
@@ -838,7 +838,7 @@ git push origin v0.9.0
 | `verify.sh s11` در یکی از بررسی‌ها `FAIL` می‌دهد | cluster یا pod‌ها خاموش‌اند، یا commit یا tag کم است | متن همان خط را بخوانید؛ `k -n churn get pods` و `git describe --tags` را بررسی کنید و گام مربوط را کامل کنید |
 | tag `v0.9.0` روی commit قدیمی است (پیش از merge زده شده) | tag را پیش از `git switch main && git pull` ساخته‌اید | `git tag -d v0.9.0 && git push origin :refs/tags/v0.9.0`، بعد روی `main` به‌روز دوباره tag و push |
 
-*<bdi dir="rtl">*cluster را نگه دارید.** در جلسه‌های ۱۲ و ۱۳ (ingress، Helm، مانیتورینگ) روی همین cluster کار می‌کنیم. فقط وقتی مدرس گفت (آخر دوره) cluster را پاک کنید:</bdi>
+<bdi dir="rtl">**cluster را نگه دارید.** در جلسه‌های ۱۲ و ۱۳ (ingress، Helm، مانیتورینگ) روی همین cluster کار می‌کنیم. فقط وقتی مدرس گفت (آخر دوره) cluster را پاک کنید:</bdi>
 
 ```text
 kind delete cluster --name mlops

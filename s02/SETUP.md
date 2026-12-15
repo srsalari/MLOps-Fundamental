@@ -64,7 +64,7 @@ git -C ~/mlops-lab pull
 اگر نه:
 
 ```bash
-git clone https://github.com/srsalari/MLOps-Fundamental.git ~/mlops-lab
+git clone -b persian https://github.com/srsalari/MLOps-Fundamental.git ~/mlops-lab
 ```
 
 ## ۴. دریافت image سرویس Gitea

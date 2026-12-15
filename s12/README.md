@@ -877,7 +877,7 @@ git push origin v0.10.0
 | `verify.sh s12` در یکی از بررسی‌ها `FAIL` می‌دهد | release یا Traefik نیست، یا commit یا tag کم است | متن همان خط را بخوانید؛ `h list -A` و `git describe --tags` را بررسی کنید و گام مربوط را کامل کنید |
 | tag `v0.10.0` روی commit قدیمی است (پیش از merge زده شده) | tag را پیش از `git switch main && git pull` ساخته‌اید | `git tag -d v0.10.0 && git push origin :refs/tags/v0.10.0`، بعد روی `main` به‌روز دوباره tag و push |
 
-*<bdi dir="rtl">*cluster را نگه دارید.** در جلسه‌ی ۱۳ (مانیتورینگ) روی همین cluster کار می‌کنیم؛ Traefik و release‌ها باید بمانند. فقط وقتی مدرس گفت (آخر دوره) cluster را پاک کنید:</bdi>
+<bdi dir="rtl">**cluster را نگه دارید.** در جلسه‌ی ۱۳ (مانیتورینگ) روی همین cluster کار می‌کنیم؛ Traefik و release‌ها باید بمانند. فقط وقتی مدرس گفت (آخر دوره) cluster را پاک کنید:</bdi>
 
 ```text
 kind delete cluster --name mlops

@@ -133,19 +133,39 @@ ls .gitea/workflows
 cd ~/mlops-lab/compose
 ```
 
+> **مهم:** دستورهای این بخش را **در یک ترمینال و پشت سر هم** بزنید. متغیر `TOKEN` فقط در همان ترمینالی وجود دارد که ساخته شده؛ در ترمینال دیگر خالی است و runner خطای `token is empty` می‌دهد.
+
 ```bash
 TOKEN=$(docker exec -u git gitea gitea actions generate-runner-token)
 ```
 
+طول توکن را ببینید (خود توکن را به کسی نشان ندهید):
+
 ```bash
-grep -v '^RUNNER_TOKEN=' .env > .env.tmp && echo "RUNNER_TOKEN=$TOKEN" >> .env.tmp && mv .env.tmp .env
+echo "${#TOKEN}"
 ```
+
+انتظار: `40`. اگر `0` دیدید، دستور قبلی خطا داده است؛ پیام آن را بخوانید.
+
+این **یک دستور** است و `mv` در آخر همین دستور اجرا می‌شود (اگر توکن خالی باشد چیزی نمی‌نویسد). `mv` را جداگانه نزنید:
+
+```bash
+[ -n "$TOKEN" ] && grep -v '^RUNNER_TOKEN=' .env > .env.tmp && echo "RUNNER_TOKEN=$TOKEN" >> .env.tmp && mv .env.tmp .env
+```
+
+```bash
+grep -c '^RUNNER_TOKEN=.' .env
+```
+
+انتظار: `1` (خط توکن هست و خالی نیست).
 
 ```bash
 cd ~/work/churn-mlops && make runner-up
 ```
 
-انتظار: چند خط `Container gitea-runner ... Started` و در آخر `Started`. ثبت‌نام را در لاگ ببینید:
+هدف `runner-up` در Makefile همین جلسه است که بالاتر کپی کردید. اگر `No rule to make target 'runner-up'` دیدید، کپی فایل‌ها انجام نشده است (جدول عیب‌یابی).
+
+انتظار: چند خط `Container gitea-runner ... Started` (یا `Recreated` اگر قبلاً با توکن خالی روشن بوده) و در آخر `Started`. ثبت‌نام را در لاگ ببینید:
 
 ```bash
 docker logs --tail 4 gitea-runner
@@ -159,6 +179,8 @@ SUCCESS
 level=info msg="Starting runner daemon"
 level=info msg="runner: laptop-runner, with version: v0.6.1, with labels: [ubuntu-latest], declare successfully"
 ```
+
+اگر runner قبلاً یک بار ثبت شده بود، خط `Runner registered successfully` نمی‌آید و فقط `Starting runner daemon` و `declare successfully` را می‌بینید؛ این هم درست است.
 
 در Gitea (`http://localhost:3000`) از منوی کاربر **Site Administration**، بعد **Actions** و **Runners** بروید: `laptop-runner` با وضعیت `Idle` باید در فهرست باشد.
 
@@ -227,17 +249,17 @@ git switch main && git pull
 git switch -c feature/tune-c
 ```
 
-مقدار `C` (قدرت regularization) را از `0.1` به `0.5` ببرید. این دستور فقط همان یک خط را عوض می‌کند:
+مقدار `C` (قدرت regularization) را به `0.5` ببرید. این دستور فقط خط `C:` را عوض می‌کند، هر مقداری که الان دارد:
 
 ```bash
-sed -i.bak 's/^  C: 0.1$/  C: 0.5/' params.yaml && rm params.yaml.bak
+sed -i.bak 's/^  C: .*$/  C: 0.5/' params.yaml && rm params.yaml.bak
 ```
 
 ```bash
 git diff params.yaml
 ```
 
-انتظار: یک خط `-  C: 0.1` و یک خط `+  C: 0.5`
+انتظار: یک خط `-  C: ...` با مقدار فعلی شما (مثلاً `0.1` یا `0.01`) و یک خط `+  C: 0.5`.
 
 نکته: لازم نیست خودتان `make train` بزنید. CI خودش مدل را دوباره می‌سازد. فقط تغییر پارامتر را commit کنید و بفرستید:
 
@@ -263,7 +285,7 @@ git commit -am "feat: try C=0.5" && git push -u origin feature/tune-c
 یک بار دیگر روی همین شاخه تغییر بدهید تا ببینید کامنت تکرار نمی‌شود، **به‌روز می‌شود**:
 
 ```bash
-sed -i.bak 's/^  C: 0.5$/  C: 0.2/' params.yaml && rm params.yaml.bak && git commit -am "feat: try C=0.2" && git push
+sed -i.bak 's/^  C: .*$/  C: 0.2/' params.yaml && rm params.yaml.bak && git commit -am "feat: try C=0.2" && git push
 ```
 
 بعد از اجرای تازه‌ی `ml-ci`، همان کامنت (نه یک کامنت جدید) عدد `C=0.2` را نشان می‌دهد. این کار را اسکریپت `scripts/pr_comment.py` با یک نشانه‌ی پنهان `<!-- metrics-diff -->` در متن کامنت انجام می‌دهد.
@@ -423,10 +445,22 @@ uv add --group drift "evidently==0.7.23"
 
 انتظار: چند ده خط `+ نام==نسخه` و در آخر `Installed ... packages`. دو فایل `pyproject.toml` و `uv.lock` عوض شده‌اند (اولی ۳ خط، دومی حدود هزار خط).
 
+نسخه‌ی `0.7.23` از Evidently (تازه‌ترین نسخه) با pandas نسخه‌ی `3.1` کار نمی‌کند. اگر pandas پروژه تازه نصب شده باشد، احتمالاً `3.1` است. pandas را روی نسخه‌ی `3.0` نگه دارید (اگر از قبل `3.0` دارید، این دستور چیزی را عوض نمی‌کند):
+
+```bash
+uv add "pandas>=3.0.5,<3.1"
+```
+
 گزارش HTML حدود ۴ مگابایت است و جایش در Git نیست:
 
 ```bash
 echo "reports/" >> .gitignore
+```
+
+اسکریپت با `dvc get` داده را از SeaweedFS می‌خواند و به کلیدهای S3 نیاز دارد. `uv run` فایل `.env` را خودش نمی‌خواند؛ پس کلیدها را در همین ترمینال بار کنید:
+
+```bash
+set -a; . ./.env; set +a
 ```
 
 ```bash
@@ -559,6 +593,9 @@ git push origin v0.11.0
 | نشانه | علت | راه‌حل |
 | --- | --- | --- |
 | اجرا در Gitea همیشه `Waiting` یا `Queued` می‌ماند | runner روشن نیست یا ثبت‌نام نشده | `docker ps --filter name=gitea-runner`. نبود: `make runner-up`. لاگ: `docker logs --tail 20 gitea-runner`. در Gitea (Site Administration، Actions، Runners) باید `Idle` باشد |
+| لاگ runner مدام `Error: token is empty` و `Waiting to retry` | خط `RUNNER_TOKEN=` در `~/mlops-lab/compose/.env` خالی است؛ معمولاً ساختن `TOKEN` و نوشتن در `.env` در دو ترمینال جدا انجام شده | در یک ترمینال: `cd ~/mlops-lab/compose`، دوباره توکن بسازید، `echo "${#TOKEN}"` باید `40` بدهد، دستور نوشتن در `.env`، بعد `docker compose --profile ci up -d --force-recreate gitea-runner` |
+| `make: *** No rule to make target 'runner-up'` | Makefile این جلسه هنوز در پروژه کپی نشده، یا روی شاخه‌ی اشتباه هستید | `git branch --show-current` باید `feature/ci-monitoring` باشد؛ کپی فایل‌ها را انجام دهید. یا مستقیم: `cd ~/mlops-lab/compose && docker compose --profile ci up -d gitea-runner` |
+| `make: *** No rule to make target 'lint'` (یا هدف دیگر) | ترمینال هنوز در `~/mlops-lab/compose` است، نه در پروژه | `pwd` را ببینید، بعد `cd ~/work/churn-mlops` و دوباره |
 | لاگ runner: `Cannot ping the Gitea instance server` یا `Failed to register` | توکن خالی یا قدیمی است | دوباره توکن بسازید (گام ۱) و `make runner-up`؛ اگر لازم شد یک بار `docker compose --profile ci up -d --force-recreate gitea-runner` در `~/mlops-lab/compose` |
 | job بلافاصله خطای `failed to create container` یا `Duplicate mount point: /var/run/docker.sock` | `config.yaml` قدیمی runner دارد خودش socket را دوباره سوار می‌کند | `git -C ~/mlops-lab pull` (فایل اصلاح شده است)، بعد `docker compose --profile ci up -d --force-recreate gitea-runner` |
 | job: `Error response from daemon: No such image: mlops/ci-job:1.0` یا `pull access denied` | image job روی لپ‌تاپ نیست و در اینترنت هم نیست | `docker image ls mlops/ci-job`. از بسته‌ی آفلاین نصب کنید (`install-from-bundle.sh`) یا از مدرس بپرسید |
@@ -569,9 +606,11 @@ git push origin v0.11.0
 | مرحله‌ی `test` قرمز ولی روی لپ‌تاپ سبز است | فایلی که تست لازم دارد در Git نیست (مثلاً `.gitignore` شده) | `git status --ignored` و `git ls-files`؛ CI فقط چیزی را می‌بیند که commit شده |
 | مرحله‌ی `build image`: `failed to resolve source metadata for docker.io/docker/dockerfile:1` | خط اول `Dockerfile` (`# syntax=docker/dockerfile:1`) هر بار از Docker Hub پرسش می‌کند؛ بدون اینترنت یا با اینترنت قطع‌ووصل، build می‌شکند | خط اول Dockerfile را پاک کنید (ما از ویژگی خاص آن استفاده نمی‌کنیم) و commit کنید |
 | مرحله‌ی `build image`: `Cannot connect to the Docker daemon` | socket به job نرسیده | `docker compose --profile ci up -d --force-recreate gitea-runner`. در Docker Desktop باید `/var/run/docker.sock` وجود داشته باشد |
+| مرحله‌ی `scan image` قرمز و در جدول، `Library` یکی از بسته‌های سیستم است (`apt`، `openssl`، `libssl3`...) و Target نوع `debian` دارد | image پایه‌ی `python:3.12-slim-bookworm` روی لپ‌تاپ شما قدیمی است | `docker pull python:3.12-slim-bookworm`، بعد در Gitea روی اجرا **Re-run all jobs** |
 | مرحله‌ی `scan image` قرمز با جدول `CRITICAL` یا `HIGH` | Trivy آسیب‌پذیری‌ای با راه‌حل پیدا کرده و کتابخانه‌ی قدیمی مانده است | جدول را بخوانید: ستون‌های `Library` و `Fixed Version` را ببینید و کتابخانه را ارتقا دهید: `uv lock --upgrade-package NAME` و سپس commit. مرحله‌ی scan را حذف نکنید |
 | مرحله‌ی `push image`: `connection refused` به `localhost:5001` | registry محلی خاموش است | `docker ps --filter name=kind-registry`؛ خاموش: `docker start kind-registry` (یا `make k8s-up`) |
 | `push image` اصلاً اجرا نشد | روی PR نیست؛ فقط روی `main` اجرا می‌شود (`if:`) | طبیعی است. بعد از Merge اجرای روی `main` را ببینید |
+| `ml-ci`، مرحله‌ی `pull the data`: `bad DVC file name 'data/raw/churn.csv.dvc' is git-ignored` | در `.gitignore` پروژه دوباره خط `data/` هست (جلسه‌ی ۴ گفت آن را پاک کنید). روی لپ‌تاپ دیده نمی‌شد چون فایل pointer از قبل در Git بود | `git check-ignore -v --no-index data/raw/churn.csv.dvc` خط را نشان می‌دهد. آن خط را به `data/processed/` تغییر دهید، commit و push کنید؛ اجرا روی همان PR خودش تکرار می‌شود |
 | `ml-ci`: `dvc pull` خطای `Unable to locate credentials` یا `403` | secret‌ها نیستند یا نامشان غلط است | در Settings، Actions، Secrets دقیقاً `AWS_ACCESS_KEY_ID` و `AWS_SECRET_ACCESS_KEY`. بعد workflow را دوباره اجرا کنید (re-run) |
 | `ml-ci`: `dvc pull` به `localhost:8333` وصل نمی‌شود | مرحله‌ی `point DVC at the S3 server` پاک شده | آدرس داخل شبکه‌ی Docker `http://seaweedfs:8333` است، نه `localhost` |
 | `ml-ci`: `unknown Git revision origin/main` | `fetch` شاخه‌ی `main` نشده | همان خط `git fetch ... origin main:refs/remotes/origin/main` را برگردانید |
@@ -588,6 +627,8 @@ git push origin v0.11.0
 | بعد از تغییر `alerts.yml` چیزی عوض نشد | Prometheus فایل را فقط موقع شروع یا reload می‌خواند | `curl -X POST http://localhost:9090/-/reload` و بعد `http://localhost:9090/rules` |
 | `make load`: `No such file ... scripts/loadgen.py` | فایل‌های جلسه کپی نشده‌اند | `cp $S/scripts/*.py scripts/` (و `S=~/mlops-lab/s13`) |
 | `make drift`: `Failed to spawn: dvc` یا `No module named 'evidently'` | گروه `drift` نصب نیست | `uv add --group drift "evidently==0.7.23"`؛ اجرا حتماً با `make drift` (یا `uv run --group drift ...`) |
+| `make drift`: `ImportError: cannot import name 'infer_dtype_from_object'` | pandas نسخه‌ی `3.1` است و Evidently 0.7.23 با آن کار نمی‌کند | `uv add "pandas>=3.0.5,<3.1"` و دوباره `make drift` |
+| `make drift`: `dvc get` با `returned non-zero exit status 255` (یا `403 Forbidden`) | کلیدهای S3 در این ترمینال بار نشده‌اند | `set -a; . ./.env; set +a` و دوباره `make drift` |
 | `make drift`: `dvc get` خطای `No storage files available` یا `Unable to locate credentials` | داده‌ی یکی از tagها در SeaweedFS نیست، یا کلیدهای S3 در `.dvc/config.local` نیستند | `uv run dvc status -c` و `git tag` (باید `data-v1` و `data-v2` را ببینید). جلسه‌ی ۴، گام ۳ و ۵ |
 | `make drift` پیام‌های `SyntaxWarning: invalid escape sequence` | هشدار بی‌ضرر کتابخانه (فقط بار اول که فایل‌ها compile می‌شوند) | نادیده بگیرید؛ اسکریپت ما آن‌ها را خاموش می‌کند و فقط اگر قبل از import چاپ شد دیده می‌شود |
 | `verify.sh s13` در بررسی‌های CI و ml-ci و retrain `FAIL` می‌دهد، ولی در Gitea سبز است | verify بدون رمز نمی‌تواند API گیتی را بخواند (بدون terminal یا با Enter خالی) | در یک ترمینال معمولی اجرا کنید و رمز را بدهید، یا `GITEA_USER=student GITEA_PASSWORD='...' ~/mlops-lab/scripts/verify.sh s13` (رمز را در تاریخچه‌ی ترمینال نگذارید؛ ترجیحاً با prompt) |

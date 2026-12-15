@@ -9,7 +9,7 @@
 ## پیش از شروع (۱۰ دقیقه قبل از Demo)
 
 ```bash
-cd ~/work/churn-mlops && make demo-check
+cd ~/work/churn-clean && make demo-check
 ```
 
 سه ترمینال یا سه tab آماده کنید: (۱) دستورها، (۲) مرورگر با Grafana (`http://localhost:3001`) و گزارش drift، (۳) یک tab ثابت با دستور «خراب کردن» که هنوز اجرا نشده. اندازه‌ی فونت ترمینال را بزرگ کنید. پوشه‌ی پروژه را از قبل `cd` کنید.

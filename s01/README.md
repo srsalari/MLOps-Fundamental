@@ -88,7 +88,7 @@ wsl -l -v
 ### گام ۰ — دریافت این مخزن
 
 ```bash
-git clone https://github.com/srsalari/MLOps-Fundamental.git ~/mlops-lab
+git clone -b persian https://github.com/srsalari/MLOps-Fundamental.git ~/mlops-lab
 ```
 
 اگر قبلاً clone کرده‌اید، فقط آن را به‌روز کنید: `git -C ~/mlops-lab pull`

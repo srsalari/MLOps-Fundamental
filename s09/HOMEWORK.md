@@ -12,7 +12,7 @@ cd ~/work/churn-mlops && git switch main && git pull && git switch -c feature/ho
 
 ## ۱. اختیاری: SBOM با Syft
 
-*<bdi dir="rtl">*SBOM** (فهرست مواد نرم‌افزار) فهرست همه‌ی پکیج‌هایی است که داخل یک image هست. ابزار Syft آن را می‌سازد.</bdi>
+<bdi dir="rtl">**SBOM** (فهرست مواد نرم‌افزار) فهرست همه‌ی پکیج‌هایی است که داخل یک image هست. ابزار Syft آن را می‌سازد.</bdi>
 
 ```bash
 syft --version

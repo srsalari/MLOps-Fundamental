@@ -355,7 +355,7 @@ s02: 5/5 checks passed
 | `src refspec ... does not match any` | شاخه‌ای با این نام روی لپ‌تاپ نیست | `git branch` را ببینید؛ شاخه را بسازید و commit کنید |
 | `port is already allocated` برای ۳۰۰۰ | برنامه‌ی دیگری روی این پورت است | آن برنامه را ببندید |
 | `error: No pyproject.toml found in current directory` | دستور در پوشه‌ی دوره (`~/mlops-lab/s02`) اجرا شده، نه در پروژه | اول `cd ~/work/churn-mlops`؛ اگر در `~/mlops-lab/s02` فایل `pyproject.toml` ساخته شد، آن را با `uv.lock` و `.venv` پاک کنید |
-| `Failed to spawn: pre-commit` | `pre-commit` در این پوشه نصب نیست (پوشه‌ی اشتباه یا گام ۴ انجام نشده) | در `~/work/churn-mlops` اول `uv add --dev ruff pytest pre-commit` و بعد `install` |
+| `Failed to spawn: pre-commit` | `pre-commit` در این پوشه نصب نیست (پوشه‌ی اشتباه یا گام ۳ انجام نشده) | در `~/work/churn-mlops` اول `uv add --dev ruff pytest pre-commit` و بعد `install` |
 | `No .pre-commit-config.yaml file was found` | روی شاخه‌ای هستید که این فایل را ندارد؛ hookها روی همه‌ی شاخه‌ها فعال‌اند | `git merge main` در آن شاخه |
 | ruff فایل را عوض کرد و commit رد شد | طبیعی است؛ ruff اصلاح کرده | دوباره `git add` و `git commit` |
 | `paths are ignored: .env` | `.env` در gitignore است | برای آزمایش: `git add -f .env` |
